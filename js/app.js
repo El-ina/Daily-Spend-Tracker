@@ -393,6 +393,10 @@
     const base = (mode === 'edit' && monthOf(key)) || (prev && monthOf(prev)) || {};
     const span = rangeLabel(per.start, per.end, true);
     $('setupSteps').hidden = mode !== 'first';
+    // New-user steps share one column with the payday step, so nothing jumps between them.
+    document.querySelector('#setup .setup-body').classList.toggle('onboard', mode === 'first');
+    $('setupTitle').classList.toggle('step-title', mode === 'first');
+    document.querySelector('#setup .topbar').hidden = mode === 'first';
     $('setupKicker').hidden = mode === 'first';
     $('setupKicker').textContent = mode === 'edit' ? 'Edit period' : 'New pay period';
     $('setupTitle').textContent = mode === 'first' ? 'How much is your salary?' : span;

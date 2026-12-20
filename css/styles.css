@@ -449,7 +449,12 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
   .setup-steps { flex: 1 0 100%; }
   .welcome-body, .payday-body { padding-top: 72px; }
   .welcome-body { min-height: 0; justify-content: flex-start; }
-  .welcome-body, .payday-body { max-width: 640px; }
+  .welcome-body, .payday-body, .setup-body.onboard { max-width: 640px; }
+  .setup-body.onboard { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 24px; }
+  .setup-body.onboard .setup-form, .setup-body.onboard .preview { flex: none; width: 100%; }
+  .setup-body.onboard .setup-form { gap: 24px; }
+  .setup-body.onboard .income-row { max-width: none; }
+  .setup-body.onboard .setup-actions .btn.primary { width: 100%; }
   .late-actions { flex-direction: row; }
   .late-actions .btn { flex: 1; }
   .step-title { font-size: 40px !important; }
