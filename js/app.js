@@ -219,12 +219,22 @@
     renderPreview();
   }
 
+  // Size a field to exactly fit what's in it (or its grey hint), so the unit sits right beside it.
+  const measure = document.createElement('canvas').getContext('2d');
+  function fitToText(input) {
+    const cs = getComputedStyle(input);
+    measure.font = cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
+    const text = input.value || input.placeholder || '0';
+    input.style.width = Math.ceil(measure.measureText(text).width) + 6 + 'px';
+  }
+
   function setSaveMode(mode) {
     state.saveMode = mode;
     for (const b of document.querySelectorAll('[data-save]')) b.setAttribute('aria-pressed', String(b.dataset.save === mode));
     $('saveBefore').hidden = mode !== 'amt';
     $('saveAfter').hidden = mode !== 'pct';
     $('saveInput').placeholder = mode === 'pct' ? '0' : '0.00';
+    fitToText($('saveInput'));
   }
   function draftSave() {
     const raw = $('saveInput').value.trim();
@@ -238,7 +248,7 @@
     const carry = carryInto(key);
     const income = parseAmount($('incomeInput').value);
     const cur = $('currencyInput').value;
-    $('saveInput').style.width = Math.max(2, $('saveInput').value.length + 0.6) + 'ch';
+    fitToText($('saveInput'));
     const save = draftSave();
     const saved = income > 0 ? savedOf({ income, save }) : 0;
     const daily = income > 0 ? (income - saved + carry.amount) / N : 0;
@@ -268,15 +278,22 @@
   }
 
   $('incomeInput').addEventListener('input', renderPreview);
-  $('saveInput').addEventListener('input', renderPreview);
+  $('saveInput').addEventListener('input', () => { state.saveTyped = {}; renderPreview(); });
   for (const b of document.querySelectorAll('[data-save]')) {
     b.addEventListener('click', () => {
       if (b.dataset.save === state.saveMode) return;
       // Keep the same money when switching: 10% of €2,000 becomes €200, and back.
       const income = parseAmount($('incomeInput').value);
       const saved = income > 0 ? savedOf({ income, save: draftSave() }) : 0;
-      setSaveMode(b.dataset.save);
-      if (saved > 0) $('saveInput').value = b.dataset.save === 'amt' ? saved.toFixed(2) : String(B.round2((saved / income) * 100));
+      const target = b.dataset.save;
+      // Remember exactly what was typed, so switching back and forth never drifts by a rounding cent.
+      state.saveTyped = state.saveTyped || {};
+      state.saveTyped[state.saveMode] = $('saveInput').value;
+      setSaveMode(target);
+      const earlier = state.saveTyped[target];
+      const earlierSaved = earlier ? savedOf({ income, save: { mode: target, value: parseAmount(earlier) } }) : null;
+      if (earlier && earlierSaved !== null && Math.abs(earlierSaved - saved) <= income * 0.0001 + 0.01) $('saveInput').value = earlier;
+      else if (saved > 0) $('saveInput').value = target === 'amt' ? saved.toFixed(2) : String(B.round2((saved / income) * 100));
       renderPreview();
     });
   }
