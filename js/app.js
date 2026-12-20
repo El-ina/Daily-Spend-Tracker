@@ -28,7 +28,13 @@
   };
   const currentKey = () => state.today.slice(0, 7);
   const monthOf = (key) => state.data.months[key];
-  const budgetOf = (m) => m.income + (m.carry || 0);
+  // Savings come off the top: the app plans only with what's left to spend.
+  function savedOf(m) {
+    if (!m || !m.save || !(m.save.value > 0)) return 0;
+    const v = m.save.mode === 'amt' ? m.save.value : (m.income * m.save.value) / 100;
+    return B.round2(Math.min(v, m.income));
+  }
+  const budgetOf = (m) => m.income - savedOf(m) + (m.carry || 0);
   const isPast = () => state.view !== currentKey();
   const rev = () => R.revolutState(state.data);
 
@@ -123,6 +129,7 @@
     const pct = available > 0 ? Math.min(100, (p.spent / available) * 100) : 100;
     $('wrapStats').innerHTML =
       statRow('Income', money(m.income)) +
+      (savedOf(m) ? statRow('To savings' + (m.save.mode === 'pct' ? ' (' + m.save.value + '%)' : ''), '−' + money(savedOf(m))) : '') +
       (m.carry ? statRow('From ' + monthOnly(B.previousMonthKey(key)), (m.carry > 0 ? '+' : '−') + money(Math.abs(m.carry))) : '') +
       statRow('Money in and returned', money(p.moneyIn)) +
       statRow('Spent and lent', money(p.spent)) +
@@ -133,7 +140,10 @@
     $('wrapQuestion').parentElement.hidden = !hasChoice;
     $('wrapQuestion').textContent = left < 0 ? 'How to cover the ' + money(-left) + '?' : 'What to do with the ' + money(left) + '?';
     $('carryYes').textContent = (left < 0 ? 'Take from ' : 'Add to ') + next;
-    $('carryNo').textContent = left < 0 ? 'Start fresh' : 'Keep aside';
+    $('carryNo').textContent = left < 0 ? 'Start fresh' : 'Add to savings';
+    state.wrapSaved = savedOf(m);
+    state.wrapLeft = left;
+    state.wrapName = monthOnly(key);
     setCarry('yes');
 
     const loans = B.openLoans(state.data.entries);
@@ -161,6 +171,9 @@
     state.carryChoice = v;
     $('carryYes').setAttribute('aria-pressed', String(v === 'yes'));
     $('carryNo').setAttribute('aria-pressed', String(v === 'no'));
+    const saved = (state.wrapSaved || 0) + (v === 'no' && state.wrapLeft > 0 ? state.wrapLeft : 0);
+    $('wrapSaved').hidden = !(saved > 0);
+    $('wrapSaved').innerHTML = '<span class="muted">Saved in ' + esc(state.wrapName || '') + '</span><b class="gold">' + esc(money(saved)) + '</b>';
   }
   $('carryYes').addEventListener('click', () => setCarry('yes'));
   $('carryNo').addEventListener('click', () => setCarry('no'));
@@ -168,7 +181,7 @@
     const key = state.wrapMonth;
     const m = monthOf(key);
     const left = B.monthPlan(key, budgetOf(m), state.data.entries, state.today).left;
-    m.closed = { left: B.round2(left), carry: state.carryChoice === 'yes' ? B.round2(left) : 0 };
+    m.closed = { left: B.round2(left), carry: state.carryChoice === 'yes' ? B.round2(left) : 0, saved: B.round2(savedOf(m) + (state.carryChoice === 'no' && left > 0 ? left : 0)) };
     m.u = Date.now();
     persist();
     showSetup('new');
@@ -197,11 +210,26 @@
     $('joinCard').hidden = mode === 'edit' || syncOn();
     $('incomeInput').value = base.income ? base.income.toFixed(2) : '';
     $('currencyInput').value = base.currency || 'EUR';
+    setSaveMode((base.save && base.save.mode) || 'pct');
+    $('saveInput').value = base.save && base.save.value > 0 ? String(base.save.value) : '';
     $('incomeHint').hidden = !(mode === 'new' && prev && !current);
     if (prev) $('incomeHint').textContent = 'Same as ' + monthOnly(prev) + ' · update it when your salary arrives';
     $('setupError').textContent = '';
     showScreen('setup');
     renderPreview();
+  }
+
+  function setSaveMode(mode) {
+    state.saveMode = mode;
+    for (const b of document.querySelectorAll('[data-save]')) b.setAttribute('aria-pressed', String(b.dataset.save === mode));
+    $('saveBefore').hidden = mode !== 'amt';
+    $('saveAfter').hidden = mode !== 'pct';
+    $('saveInput').placeholder = mode === 'pct' ? '0' : '0.00';
+  }
+  function draftSave() {
+    const raw = $('saveInput').value.trim();
+    const value = raw ? parseAmount(raw) : 0;
+    return { mode: state.saveMode, value: Number.isFinite(value) && value > 0 ? value : 0 };
   }
 
   function renderPreview() {
@@ -210,7 +238,20 @@
     const carry = carryInto(key);
     const income = parseAmount($('incomeInput').value);
     const cur = $('currencyInput').value;
-    const daily = income > 0 ? (income + carry.amount) / N : 0;
+    $('saveInput').style.width = Math.max(2, $('saveInput').value.length + 0.6) + 'ch';
+    const save = draftSave();
+    const saved = income > 0 ? savedOf({ income, save }) : 0;
+    const daily = income > 0 ? (income - saved + carry.amount) / N : 0;
+
+    try { $('saveBefore').textContent = (0).toLocaleString('en-IE', { style: 'currency', currency: cur }).replace(/[\d.,\s]/g, '') || cur; } catch (e) { $('saveBefore').textContent = cur; }
+    $('saveEq').textContent = !(income > 0) || !save.value ? ''
+      : save.mode === 'pct' ? '= ' + money(saved, 2, cur) + ' a month'
+      : '= ' + Math.round((saved / income) * 100) + '% of your income';
+    $('previewSplit').hidden = !(saved > 0);
+    if (saved > 0) {
+      $('pvSave').textContent = money(saved, 2, cur);
+      $('pvSpend').textContent = money(income - saved, 2, cur);
+    }
 
     $('carryRow').hidden = !carry.amount;
     if (carry.amount) {
@@ -227,6 +268,18 @@
   }
 
   $('incomeInput').addEventListener('input', renderPreview);
+  $('saveInput').addEventListener('input', renderPreview);
+  for (const b of document.querySelectorAll('[data-save]')) {
+    b.addEventListener('click', () => {
+      if (b.dataset.save === state.saveMode) return;
+      // Keep the same money when switching: 10% of €2,000 becomes €200, and back.
+      const income = parseAmount($('incomeInput').value);
+      const saved = income > 0 ? savedOf({ income, save: draftSave() }) : 0;
+      setSaveMode(b.dataset.save);
+      if (saved > 0) $('saveInput').value = b.dataset.save === 'amt' ? saved.toFixed(2) : String(B.round2((saved / income) * 100));
+      renderPreview();
+    });
+  }
   $('currencyInput').addEventListener('change', renderPreview);
   $('setupCancel').addEventListener('click', showApp);
 
@@ -238,9 +291,12 @@
       $('incomeInput').focus();
       return;
     }
+    const save = draftSave();
+    if (save.mode === 'pct' && save.value > 100) { $('setupError').textContent = 'Savings can be at most 100% of your income.'; $('saveInput').focus(); return; }
+    if (save.mode === 'amt' && save.value > income) { $('setupError').textContent = 'Savings can’t be more than your income.'; $('saveInput').focus(); return; }
     const key = currentKey();
     const existing = monthOf(key) || {};
-    state.data.months[key] = { ...existing, income, currency: $('currencyInput').value, carry: carryInto(key).amount, u: Date.now() };
+    state.data.months[key] = { ...existing, income, save, currency: $('currencyInput').value, carry: carryInto(key).amount, u: Date.now() };
     persist();
     state.view = key;
     showApp();
@@ -326,6 +382,14 @@
       ? 'Month closed'
       : '<span class="d-only">Left <b>' + esc(money(p.left, 0)) + '</b> for </span>' +
         p.daysLeft + (p.daysLeft === 1 ? ' day' : ' days') + '<span class="m-only"> left</span>';
+
+    const m = monthOf(state.view);
+    const saved = savedOf(m);
+    $('splitChips').hidden = !(saved > 0);
+    if (saved > 0) {
+      $('splitChips').innerHTML = '<span class="chip gold">' + esc(moneyTidy(saved)) + ' to savings</span>' +
+        '<span class="chip">' + esc(moneyTidy(m.income - saved)) + ' to spend</span>';
+    }
 
     renderCalendar(p);
     renderToday(p);

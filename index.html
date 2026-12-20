@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
-  <link rel="stylesheet" href="css/styles.css?v=20261220-8">
+  <link rel="stylesheet" href="css/styles.css?v=20261220-9">
 </head>
 <body>
 
@@ -29,9 +29,10 @@
           <span class="field-label" id="wrapQuestion">What to do with it?</span>
           <div class="seg two-seg" role="group" aria-labelledby="wrapQuestion">
             <button type="button" data-carry="yes" aria-pressed="true" id="carryYes">Add to January</button>
-            <button type="button" data-carry="no" aria-pressed="false" id="carryNo">Keep aside</button>
+            <button type="button" data-carry="no" aria-pressed="false" id="carryNo">Add to savings</button>
           </div>
         </div>
+        <div class="stat wrap-saved" id="wrapSaved" hidden></div>
         <div class="card owed-line" id="wrapOwed" hidden></div>
         <button type="button" class="btn primary" id="wrapNext">Next: set up January</button>
       </div>
@@ -69,6 +70,21 @@
           </div>
         </div>
         <p class="gold small" id="incomeHint" hidden></p>
+        <div class="field save-field">
+          <div class="save-head">
+            <label for="saveInput">Save each month</label>
+            <div class="seg mini-seg" role="group" aria-label="Save as">
+              <button type="button" data-save="pct" aria-pressed="true">Percent</button>
+              <button type="button" data-save="amt" aria-pressed="false">Amount</button>
+            </div>
+          </div>
+          <div class="save-row">
+            <span class="save-unit" id="saveBefore" hidden>€</span>
+            <input id="saveInput" inputmode="decimal" autocomplete="off" placeholder="0">
+            <span class="save-unit" id="saveAfter">%</span>
+            <span class="muted save-eq" id="saveEq"></span>
+          </div>
+        </div>
         <div class="card carry-row" id="carryRow" hidden></div>
         <p class="error" id="setupError" role="alert"></p>
         <div class="setup-actions">
@@ -83,6 +99,10 @@
         </div>
       </form>
       <div class="preview">
+        <div class="preview-split" id="previewSplit" hidden>
+          <div><span class="muted">To savings</span><b class="gold" id="pvSave"></b></div>
+          <div><span class="muted">To spend</span><b id="pvSpend"></b></div>
+        </div>
         <div class="preview-head">
           <span class="muted">Your daily limit</span>
           <strong id="previewDaily">€0.00</strong>
@@ -192,6 +212,7 @@
 
     <main class="layout">
       <div class="col-main">
+        <div class="split-chips" id="splitChips" hidden></div>
         <section class="calendar" aria-label="Calendar">
           <div class="dows" aria-hidden="true">
             <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
@@ -311,10 +332,10 @@
     <button type="button" class="btn link" id="toastUndo">Undo</button>
   </div>
 
-  <script src="js/budget.js?v=20261220-8"></script>
-  <script src="js/revolut.js?v=20261220-8"></script>
-  <script src="js/sync.js?v=20261220-8"></script>
-  <script src="js/store.js?v=20261220-8"></script>
-  <script src="js/app.js?v=20261220-8"></script>
+  <script src="js/budget.js?v=20261220-9"></script>
+  <script src="js/revolut.js?v=20261220-9"></script>
+  <script src="js/sync.js?v=20261220-9"></script>
+  <script src="js/store.js?v=20261220-9"></script>
+  <script src="js/app.js?v=20261220-9"></script>
 </body>
 </html>

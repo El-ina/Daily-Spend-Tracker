@@ -291,6 +291,23 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .sync-off, .sync-on { display: flex; flex-direction: column; gap: 14px; }
 .rev-body h1 { margin-bottom: 4px; }
 
+/* Savings */
+.save-field { gap: 10px; }
+.save-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.mini-seg { grid-template-columns: repeat(2, minmax(0, 1fr)); background: var(--surface); padding: 3px; width: 180px; }
+.mini-seg button { min-height: 36px; font-size: 14px; border-radius: 8px; }
+.save-row { display: flex; align-items: baseline; gap: 6px; border-bottom: 2px solid var(--gold); padding-bottom: 6px; }
+.save-row input { font-family: var(--display); font-size: 28px; font-weight: 700; border: 0; padding: 0; min-height: 0; background: transparent; width: 6ch; }
+.save-row input:focus { border: 0; }
+.save-unit { font-family: var(--display); font-size: 28px; font-weight: 700; color: var(--muted); }
+.save-eq { margin-left: auto; font-size: 14px; text-align: right; }
+.preview-split { display: flex; flex-direction: column; gap: 8px; font-size: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.preview-split div { display: flex; justify-content: space-between; gap: 12px; }
+.split-chips { order: 0; display: flex; flex-wrap: wrap; gap: 8px; margin-top: -6px; }
+.chip { border: 1.5px solid var(--line); color: var(--muted); border-radius: 999px; padding: 3px 10px; font-size: 13px; }
+.chip.gold { border-color: var(--gold); color: var(--gold); }
+.wrap-saved { padding: 0 2px; }
+
 /* New from Revolut */
 .rev-banner { order: 3; display: flex; justify-content: space-between; align-items: center; gap: 12px; border: 1.5px solid var(--gold); }
 .btn.gold-btn { background: var(--gold); color: var(--bg); min-height: 44px; font-size: 15px; padding: 0 18px; border-radius: 10px; }
