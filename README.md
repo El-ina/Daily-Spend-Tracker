@@ -39,6 +39,11 @@ Without sync, use **Edit month → Export data / Import data** to move data betw
 
 The access code and sync passphrase are stored only on each device and never go into a backup file.
 
+## Releasing a change
+
+`index.html` loads the stylesheet and scripts with a version tag (`?v=…`).
+Bump it in every link whenever `css/` or `js/` changes, so browsers load the new files together with the new page instead of mixing in old cached ones.
+
 ## Project layout
 
 ```
