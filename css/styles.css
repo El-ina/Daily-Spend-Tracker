@@ -483,6 +483,40 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
   .toast { left: auto; right: 32px; transform: none; bottom: 32px; }
 }
 
+
+/* ---------- motion: short and quiet, off when the device asks for reduced motion ---------- */
+
+@keyframes enter { from { opacity: 0; translate: 0 10px; } }
+@keyframes fade { from { opacity: 0; } }
+@keyframes pop { from { opacity: 0; scale: 0.98; } }
+@keyframes grow-up { from { scale: 1 0; } }
+@keyframes grow-right { from { scale: 0 1; } }
+@keyframes fill-in { from { background-size: 0% 100%; } }
+
+.entering .screen-body, .entering .layout, .entering .setup-body { animation: enter 0.32s cubic-bezier(0.2, 0.7, 0.3, 1); }
+
+.btn, .seg button, .choice, .payday-grid button, .day, input, select {
+  transition: background-color 0.18s, color 0.18s, border-color 0.18s, box-shadow 0.18s, scale 0.12s;
+}
+.btn:active, .seg button:active, .choice:active, .payday-grid button:active, .day:active { scale: 0.97; }
+
+.steps span { transition: background-color 0.3s; }
+#setupSteps .steps span:last-child {
+  background: linear-gradient(var(--gold), var(--gold)) left / 100% 100% no-repeat, var(--surface-2);
+  animation: fill-in 0.5s 0.12s cubic-bezier(0.3, 0.7, 0.3, 1) both;
+}
+
+.week.opening { animation: pop 0.24s ease-out; }
+.week.opening .day .vbar span { transform-origin: bottom; animation: grow-up 0.45s 0.05s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+.week.opening .day .amt { animation: fade 0.3s 0.08s both; }
+
+.entry-list li.new { animation: enter 0.35s cubic-bezier(0.2, 0.7, 0.3, 1); }
+
+.late-card, .payday-card, .rev-banner, .wrap-saved, .carry-row, .error:not(:empty) { animation: enter 0.3s ease-out; }
+.toast:not([hidden]) { animation: enter 0.24s ease-out; }
+.wrap-main .bar span { transform-origin: left; animation: grow-right 0.7s 0.2s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+.wrap-amount, .today-amount { font-variant-numeric: tabular-nums; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }

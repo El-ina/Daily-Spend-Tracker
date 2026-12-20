@@ -123,6 +123,24 @@
     }
   }
   const moneyShort = (n) => money(Math.round(n), 0);
+  const signed = (n) => (n < -0.004 ? '−' : '') + money(Math.abs(n));
+
+  // Glide a money figure from what it showed to its new value.
+  function countTo(el, value, from) {
+    const start = from !== undefined ? from : el.dataset.v !== undefined ? Number(el.dataset.v) : value;
+    el.dataset.v = String(value);
+    cancelAnimationFrame(el._raf || 0);
+    if (calm.matches || Math.abs(start - value) < 0.005) { el.textContent = signed(value); return; }
+    const t0 = performance.now();
+    const ms = 450;
+    const step = (t) => {
+      const k = Math.min(1, (t - t0) / ms);
+      const e = 1 - Math.pow(1 - k, 3);
+      el.textContent = signed(start + (value - start) * e);
+      if (k < 1) el._raf = requestAnimationFrame(step);
+    };
+    el._raf = requestAnimationFrame(step);
+  }
   const moneyTidy = (n) => money(n, Math.abs(n % 1) > 0.004 ? 2 : 0);
 
   function parseAmount(text) {
@@ -161,8 +179,18 @@
   }
   const plan = (extraEntries = [], key = state.view) => planOf(key, extraEntries);
 
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
   function showScreen(id) {
+    const changed = $(id).hidden;
     for (const s of ['welcome', 'join', 'payday', 'wrapup', 'setup', 'revolutScreen', 'app']) $(s).hidden = s !== id;
+    // A soft rise when the screen changes; nothing when it is already showing.
+    if (changed) {
+      const el = $(id);
+      el.classList.remove('entering');
+      void el.offsetWidth;
+      el.classList.add('entering');
+      setTimeout(() => el.classList.remove('entering'), 400);
+    }
     window.scrollTo(0, 0);
   }
 
@@ -291,7 +319,7 @@
     const left = p.left;
     const label = rangeLabel(startOf(key), end);
     $('wrapKicker').textContent = label + ' is over';
-    $('wrapAmount').textContent = money(Math.abs(left));
+    countTo($('wrapAmount'), Math.abs(left), $('wrapup').hidden ? 0 : undefined);
     $('wrapAmount').classList.toggle('over', left < 0);
     $('wrapLabel').textContent = left < 0 ? 'over budget' : 'left over';
 
@@ -683,7 +711,11 @@
     for (let i = 0; i < cells.length; i += 7) {
       const week = cells.slice(i, i + 7);
       const open = week.some((c) => c && c.date === state.selected);
-      html += '<div class="week' + (open ? ' open' : '') + '">' + week.map(dayCell).join('') + '</div>';
+      const first = (week.find((c) => c) || {}).date;
+      // Animate a week only when it opens, not every time the calendar redraws.
+      const opening = open && first !== state.openWeek;
+      if (open) state.openWeek = first;
+      html += '<div class="week' + (open ? ' open' : '') + (opening ? ' opening' : '') + '">' + week.map(dayCell).join('') + '</div>';
     }
     $('calendar').innerHTML = html;
   }
@@ -724,7 +756,7 @@
     card.classList.remove('over');
     if (isPast()) {
       $('todayLabel').textContent = 'Left at the end';
-      $('todayAmount').textContent = (p.left < 0 ? '−' : '') + money(Math.abs(p.left));
+      countTo($('todayAmount'), p.left);
       $('todaySub').textContent = 'of ' + money(budgetOf(monthOf(state.view)) + p.moneyIn);
       card.classList.toggle('over', p.left < 0);
       return;
@@ -733,14 +765,14 @@
     const t = p.today;
     if (!t) return;
     if (t.allow <= 0) {
-      $('todayAmount').textContent = money(0);
+      countTo($('todayAmount'), 0);
       $('todaySub').textContent = 'Budget used up: ' + money(-p.left) + ' over';
       card.classList.add('over');
     } else if (t.left >= 0) {
-      $('todayAmount').textContent = money(t.left);
+      countTo($('todayAmount'), t.left);
       $('todaySub').textContent = 'of ' + money(t.allow);
     } else {
-      $('todayAmount').textContent = '−' + money(-t.left);
+      countTo($('todayAmount'), t.left);
       $('todaySub').textContent = 'over today’s ' + money(t.allow);
       card.classList.add('over');
     }
@@ -784,6 +816,7 @@
         sign = '+';
       }
       const li = document.createElement('li');
+      if (e.id === state.fresh) li.className = 'new';
       const text = document.createElement('div');
       text.className = 'what';
       const t = document.createElement('span');
@@ -812,6 +845,7 @@
       li.append(text, amt, del);
       list.appendChild(li);
     }
+    state.fresh = null;
   }
 
   function deleteEntry(id) {
@@ -915,6 +949,7 @@
     state.data.entries.push(e);
     persist();
     state.selected = e.date;
+    state.fresh = e.id;
     closeSheet();
     $('amountInput').value = '';
     $('noteInput').value = '';
