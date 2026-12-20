@@ -24,6 +24,11 @@
   // Choices worth remembering for the next payment from the same place.
   const REMEMBER = { expense: true, ignore: true, own: true, income: true };
 
+  // Moves to and from your Revolut savings (Flexible Cash Funds) never affect spending,
+  // so they are skipped automatically and never shown for review.
+  const SAVINGS_MOVE = /flexible\s*(cash\s*)?funds?|flexible\s*account/i;
+  const isSavingsMove = (tx) => SAVINGS_MOVE.test([tx.name, tx.text, tx.code].join(' '));
+
   const RX = {
     topup: /top[\s-]?up|from card|card top|added money|money added|deposit from|apple pay top|google pay top/i,
     internal: /vault|savings|pocket|exchang|own account|between accounts|to (eur|usd|gbp|bgn)\b|from (eur|usd|gbp|bgn)\b/i,
@@ -149,8 +154,15 @@
     const known = new Set(r.inbox.map((t) => t.id));
     for (const e of data.entries) if (e.rid) known.add(e.rid);
     let added = 0;
+    // Clear out any already waiting for review from before this rule existed.
+    r.inbox = r.inbox.filter((t) => {
+      if (!isSavingsMove(t)) return true;
+      r.seen[t.id] = 'ignore';
+      return false;
+    });
     for (const tx of txs) {
       if (!tx || !tx.id || r.seen[tx.id] || known.has(tx.id)) continue;
+      if (isSavingsMove(tx)) { r.seen[tx.id] = 'ignore'; continue; }
       if (!(tx.amount > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(tx.date || '')) continue;
       if (opts.start && tx.date < opts.start) continue;
       if (opts.today && tx.date > opts.today) continue;
@@ -219,7 +231,7 @@
     return { added, skipped };
   }
 
-  const api = { LABELS, keyOf, loansFor, suggest, suggestAll, group, ingest, apply, count, revolutState };
+  const api = { LABELS, isSavingsMove, keyOf, loansFor, suggest, suggestAll, group, ingest, apply, count, revolutState };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Revolut = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -109,3 +109,19 @@ test('loan names match whole words only', () => {
   assert.deepEqual(R.loansFor('IVAN PETROV', loans).map((l) => l.who), ['Ivan']);
   assert.deepEqual(R.loansFor('Ivanova Maria', loans).map((l) => l.who), ['Maria Ivanova']);
 });
+
+test('moves to and from Flexible Cash Funds are skipped without review', () => {
+  const d = data();
+  d.revolut = { inbox: [tx('old', 'out', 50, 'To Flexible Cash Funds')] };
+  const added = R.ingest(d, [
+    tx('f1', 'out', 200, 'To Flexible Cash Funds'),
+    tx('f2', 'in', 80, 'From Flexible Cash Funds'),
+    tx('f3', 'out', 30, 'Transfer', { text: 'To EUR Flexible Cash Funds' }),
+    tx('f4', 'out', 25, 'Flexible account'),
+    tx('k', 'out', 5, 'Kiosk'),
+  ], { currency: 'EUR' });
+  assert.equal(added, 1);
+  assert.deepEqual(d.revolut.inbox.map((t) => t.id), ['k']);
+  for (const id of ['old', 'f1', 'f2', 'f3', 'f4']) assert.equal(d.revolut.seen[id], 'ignore');
+  assert.equal(d.entries.some((e) => e.amount === 200), false);
+});
