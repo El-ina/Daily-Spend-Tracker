@@ -1,6 +1,8 @@
 /* Daily spend: muted dark theme. Phone first; desktop from 900px. */
 
 :root {
+  --fill-time: 0.55s;                          /* every bar that fills uses the same timing */
+  --fill-ease: cubic-bezier(0.4, 0, 0.2, 1);
   --bg: #1e1f23;
   --bg-deep: #151619;
   --surface: #292a2f;
@@ -357,7 +359,7 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .steps span::after {
   content: ''; display: block; height: 100%; background: var(--gold);
   transform-origin: left; transform: scaleX(0);
-  transition: transform 0.7s cubic-bezier(0.45, 0, 0.25, 1);
+  transition: transform var(--fill-time) var(--fill-ease);
 }
 .steps span.on::after { transform: scaleX(1); }
 .steps.instant span::after { transition: none; }
@@ -508,15 +510,15 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 
 
 .week.opening { animation: pop 0.24s ease-out; }
-.filling .day .hbar span { transform-origin: left; animation: grow-right 0.6s cubic-bezier(0.2, 0.7, 0.3, 1) both; animation-delay: calc(var(--i, 0) * 14ms); }
-.week.opening .day .vbar span { transform-origin: bottom; animation: grow-up 0.45s 0.05s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+.filling .day .hbar span { transform-origin: left; animation: grow-right var(--fill-time) var(--fill-ease) both; }
+.week.opening .day .vbar span { transform-origin: bottom; animation: grow-up var(--fill-time) var(--fill-ease) both; }
 .week.opening .day .amt { animation: fade 0.3s 0.08s both; }
 
 .entry-list li.new { animation: enter 0.35s cubic-bezier(0.2, 0.7, 0.3, 1); }
 
 .late-card, .payday-card, .rev-banner, .wrap-saved, .carry-row, .error:not(:empty) { animation: enter 0.3s ease-out; }
 .toast:not([hidden]) { animation: enter 0.24s ease-out; }
-.wrap-main .bar span { transform-origin: left; animation: grow-right 0.7s 0.2s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+.wrap-main .bar span { transform-origin: left; animation: grow-right var(--fill-time) 0.12s var(--fill-ease) both; }
 .wrap-amount, .today-amount { font-variant-numeric: tabular-nums; }
 
 @media (prefers-reduced-motion: reduce) {
