@@ -288,6 +288,8 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .join-card { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 16px; border: 1.5px solid var(--gold); }
 .join-card > div { flex: 1 1 200px; }
 .join-note { font-size: 15px; line-height: 1.5; }
+.backup-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+#backupCard { margin-top: 12px; }
 .sync-off, .sync-on { display: flex; flex-direction: column; gap: 14px; }
 .rev-body h1 { margin-bottom: 4px; }
 

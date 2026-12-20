@@ -328,7 +328,7 @@
       persist();
       start();
     } catch (err) {
-      $('setupError').textContent = 'That file is not a Daily spend backup.';
+      $('backupError').textContent = 'That file is not a Daily spend backup.';
     }
   });
 
@@ -939,7 +939,7 @@
     $('revStart').value = r.start || currentKey() + '-01';
     $('revStart').max = state.today;
     $('syncPass').value = '';
-    for (const id of ['cfError', 'syncError']) $(id).textContent = '';
+    for (const id of ['cfError', 'syncError', 'backupError']) $(id).textContent = '';
     showScreen('revolutScreen');
     renderSettings();
     if (configured()) {
@@ -955,6 +955,7 @@
     const joining = !!state.joining && !syncOn();
     $('joinNote').hidden = !joining;
     $('revStatusCard').hidden = joining;
+    $('backupCard').hidden = joining;
     if (joining) { $('revRenewCard').hidden = true; $('revDisconnect').hidden = true; }
     $('cfState').textContent = ready ? 'Saved on this device.' : 'Needed for both device sync and Revolut.';
 

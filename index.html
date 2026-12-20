@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
-  <link rel="stylesheet" href="css/styles.css?v=20261220-9">
+  <link rel="stylesheet" href="css/styles.css?v=20261220-10">
 </head>
 <body>
 
@@ -90,12 +90,6 @@
         <div class="setup-actions">
           <button type="submit" class="btn primary" id="setupSubmit">Start December</button>
           <button type="button" class="btn ghost" id="setupCancel" hidden>Cancel</button>
-        </div>
-        <div class="backup">
-          <span class="muted">Backup</span>
-          <button type="button" class="btn link" id="exportBtn">Export data</button>
-          <button type="button" class="btn link" id="importBtn">Import data</button>
-          <input type="file" id="importFile" accept="application/json,.json" hidden>
         </div>
       </form>
       <div class="preview">
@@ -191,6 +185,19 @@
       </div>
 
       <button type="button" class="btn link danger" id="revDisconnect" hidden>Disconnect Revolut</button>
+
+      <section class="card rev-card" id="backupCard">
+        <div>
+          <div class="strong">Backup file</div>
+          <div class="muted small">A copy of all your data in one file, to keep or to move to a browser without sync. It never includes your access code or passphrase.</div>
+        </div>
+        <div class="backup-actions">
+          <button type="button" class="btn ghost" id="exportBtn">Export data</button>
+          <button type="button" class="btn ghost" id="importBtn">Import data</button>
+        </div>
+        <input type="file" id="importFile" accept="application/json,.json" hidden>
+        <p class="error" id="backupError" role="alert"></p>
+      </section>
     </div>
   </section>
 
@@ -332,10 +339,10 @@
     <button type="button" class="btn link" id="toastUndo">Undo</button>
   </div>
 
-  <script src="js/budget.js?v=20261220-9"></script>
-  <script src="js/revolut.js?v=20261220-9"></script>
-  <script src="js/sync.js?v=20261220-9"></script>
-  <script src="js/store.js?v=20261220-9"></script>
-  <script src="js/app.js?v=20261220-9"></script>
+  <script src="js/budget.js?v=20261220-10"></script>
+  <script src="js/revolut.js?v=20261220-10"></script>
+  <script src="js/sync.js?v=20261220-10"></script>
+  <script src="js/store.js?v=20261220-10"></script>
+  <script src="js/app.js?v=20261220-10"></script>
 </body>
 </html>
