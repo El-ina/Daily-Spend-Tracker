@@ -162,7 +162,7 @@
   const plan = (extraEntries = [], key = state.view) => planOf(key, extraEntries);
 
   function showScreen(id) {
-    for (const s of ['welcome', 'payday', 'wrapup', 'setup', 'revolutScreen', 'app']) $(s).hidden = s !== id;
+    for (const s of ['welcome', 'join', 'payday', 'wrapup', 'setup', 'revolutScreen', 'app']) $(s).hidden = s !== id;
     window.scrollTo(0, 0);
   }
 
@@ -172,6 +172,9 @@
     showScreen('welcome');
   }
   $('startFresh').addEventListener('click', () => { state.draftPayday = null; showPayday('first'); });
+  $('otherDevice').addEventListener('click', () => { $('joinError').textContent = ''; showScreen('join'); });
+  $('joinBack').addEventListener('click', showWelcome);
+  $('joinImport').addEventListener('click', () => { $('joinError').textContent = ''; $('importFile').click(); });
 
   function showPayday(mode, from = 'app') {
     state.paydayMode = mode;
@@ -560,7 +563,7 @@
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   });
-  $('importBtn').addEventListener('click', () => $('importFile').click());
+  $('importBtn').addEventListener('click', () => { $('backupError').textContent = ''; $('importFile').click(); });
   $('importFile').addEventListener('change', async () => {
     const file = $('importFile').files[0];
     $('importFile').value = '';
@@ -568,12 +571,17 @@
     try {
       const data = JSON.parse(await file.text());
       if (!Store.valid(data)) throw new Error('not a backup');
-      if (!window.confirm('Replace everything saved in this browser with this backup?')) return;
+      // Only ask when there is something here to lose.
+      const hasData = setupKeys().length > 0 || state.data.entries.length > 0;
+      if (hasData && !window.confirm('Replace everything saved in this browser with this backup?')) return;
       state.data = data;
       persist();
+      state.view = null;
+      state.selected = null;
       start();
+      if (!$('app').hidden) toast('Backup imported');
     } catch (err) {
-      $('backupError').textContent = 'That file is not a Daily spend backup.';
+      $(!$('join').hidden ? 'joinError' : 'backupError').textContent = 'That file is not a Daily spend backup.';
     }
   });
 
@@ -1130,7 +1138,7 @@
     onChange: (st) => {
       if (st.wrongPassphrase) Store.setLocal(PASS_KEY, '');
       // Another device may have set up a period already.
-      const starting = !$('welcome').hidden || (!$('payday').hidden && state.paydayMode === 'first') || (!$('setup').hidden && state.setupMode === 'first');
+      const starting = !$('welcome').hidden || !$('join').hidden || (!$('payday').hidden && state.paydayMode === 'first') || (!$('setup').hidden && state.setupMode === 'first');
       if (starting && !state.joining) { if (currentKey()) chooseScreen(); }
       else if (!$('app').hidden && !st.syncing) render();
       renderRevolutLink();
@@ -1278,7 +1286,10 @@
 
   $('revolutLink').addEventListener('click', showSettings);
   $('joinSync').addEventListener('click', () => { state.joining = true; showSettings(); });
-  $('revBack').addEventListener('click', () => { state.joining = false; chooseScreen(); });
+  $('revBack').addEventListener('click', () => {
+    if (state.joining) { state.joining = false; showScreen('join'); return; }
+    chooseScreen();
+  });
 
   $('cfForm').addEventListener('submit', async (e) => {
     e.preventDefault();

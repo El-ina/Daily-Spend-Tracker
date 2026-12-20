@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
-  <link rel="stylesheet" href="css/styles.css?v=20261220-14">
+  <link rel="stylesheet" href="css/styles.css?v=20261220-15">
 </head>
 <body>
 
@@ -27,11 +27,35 @@
           <span class="strong">Start fresh</span>
           <span class="small">Set your payday and salary. Takes a minute.</span>
         </button>
-        <button type="button" class="choice" id="joinSync">
+        <button type="button" class="choice" id="otherDevice">
           <span class="strong">I use it on another device</span>
-          <span class="small muted">Bring everything over with your sync passphrase.</span>
+          <span class="small muted">Bring everything over by syncing or from a backup file.</span>
         </button>
       </div>
+    </div>
+  </section>
+
+  <!-- Bringing data over from another device -->
+  <section id="join" class="screen" hidden>
+    <div class="screen-body payday-body">
+      <div class="step-head">
+        <button type="button" class="btn link back" id="joinBack">← Back</button>
+      </div>
+      <div>
+        <h1 class="step-title">Bring your data over</h1>
+        <p class="muted lead">Your periods, entries and loans come over as they are.</p>
+      </div>
+      <div class="welcome-choices">
+        <button type="button" class="choice" id="joinSync">
+          <span class="strong">Sync with my passphrase</span>
+          <span class="small muted">Keeps both devices up to date from now on. Uses your cloud function.</span>
+        </button>
+        <button type="button" class="choice" id="joinImport">
+          <span class="strong">Import a backup file</span>
+          <span class="small muted">A one-time copy. On your other device: Sync &amp; Revolut → Export data.</span>
+        </button>
+      </div>
+      <p class="error" id="joinError" role="alert"></p>
     </div>
   </section>
 
@@ -226,6 +250,19 @@
         </div>
       </section>
 
+      <section class="card rev-card" id="backupCard">
+        <div>
+          <div class="strong">Backup file</div>
+          <div class="muted small">All your periods, entries and loans in one file. Keep it as a backup, or import it on another device instead of syncing. It never includes your access code or passphrase.</div>
+        </div>
+        <div class="backup-actions">
+          <button type="button" class="btn ghost" id="exportBtn">Export data</button>
+          <button type="button" class="btn ghost" id="importBtn">Import data</button>
+        </div>
+        <input type="file" id="importFile" accept="application/json,.json" hidden>
+        <p class="error" id="backupError" role="alert"></p>
+      </section>
+
       <section class="card rev-card" id="revStatusCard">
         <div class="rev-head">
           <div>
@@ -255,18 +292,6 @@
 
       <button type="button" class="btn link danger" id="revDisconnect" hidden>Disconnect Revolut</button>
 
-      <section class="card rev-card" id="backupCard">
-        <div>
-          <div class="strong">Backup file</div>
-          <div class="muted small">A copy of all your data in one file, to keep or to move to a browser without sync. It never includes your access code or passphrase.</div>
-        </div>
-        <div class="backup-actions">
-          <button type="button" class="btn ghost" id="exportBtn">Export data</button>
-          <button type="button" class="btn ghost" id="importBtn">Import data</button>
-        </div>
-        <input type="file" id="importFile" accept="application/json,.json" hidden>
-        <p class="error" id="backupError" role="alert"></p>
-      </section>
     </div>
   </section>
 
@@ -426,10 +451,10 @@
     <button type="button" class="btn link" id="toastUndo">Undo</button>
   </div>
 
-  <script src="js/budget.js?v=20261220-14"></script>
-  <script src="js/revolut.js?v=20261220-14"></script>
-  <script src="js/sync.js?v=20261220-14"></script>
-  <script src="js/store.js?v=20261220-14"></script>
-  <script src="js/app.js?v=20261220-14"></script>
+  <script src="js/budget.js?v=20261220-15"></script>
+  <script src="js/revolut.js?v=20261220-15"></script>
+  <script src="js/sync.js?v=20261220-15"></script>
+  <script src="js/store.js?v=20261220-15"></script>
+  <script src="js/app.js?v=20261220-15"></script>
 </body>
 </html>
