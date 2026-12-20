@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1e1f23">
+  <title>Daily spend</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+
+  <!-- Month setup: shown when the current month has no income yet, or from "Edit month" -->
+  <section id="setup" class="setup" hidden>
+    <header class="topbar"><span class="brand">Daily spend</span></header>
+    <div class="setup-body">
+      <form id="setupForm" class="setup-form" novalidate>
+        <div>
+          <p class="muted" id="setupKicker">New month</p>
+          <h1 id="setupTitle">December 2026</h1>
+          <p class="muted lead">Your net income for this month.</p>
+        </div>
+        <div class="income-row">
+          <div class="field">
+            <label for="incomeInput">Net income</label>
+            <input id="incomeInput" class="big-input" inputmode="decimal" autocomplete="off" placeholder="0.00">
+          </div>
+          <div class="field">
+            <label for="currencyInput">Currency</label>
+            <select id="currencyInput">
+              <option>EUR</option><option>BGN</option><option>USD</option><option>GBP</option>
+              <option>RON</option><option>PLN</option><option>CHF</option>
+            </select>
+          </div>
+        </div>
+        <p class="error" id="setupError" role="alert"></p>
+        <div class="setup-actions">
+          <button type="submit" class="btn primary" id="setupSubmit">Start December</button>
+          <button type="button" class="btn ghost" id="setupCancel" hidden>Cancel</button>
+        </div>
+        <div class="backup" id="backupBox" hidden>
+          <span class="muted">Backup</span>
+          <button type="button" class="btn link" id="exportBtn">Export data</button>
+          <button type="button" class="btn link" id="importBtn">Import data</button>
+          <input type="file" id="importFile" accept="application/json,.json" hidden>
+        </div>
+      </form>
+      <div class="preview">
+        <div class="preview-head">
+          <span class="muted">Your daily limit</span>
+          <strong id="previewDaily">€0.00</strong>
+        </div>
+        <div class="preview-grid" id="previewGrid" aria-hidden="true"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Main app -->
+  <div id="app" class="app" hidden>
+    <header class="topbar">
+      <div class="title-group">
+        <span class="brand">Daily spend</span>
+        <h1 id="monthTitle">December 2026</h1>
+      </div>
+      <div class="top-meta">
+        <span id="monthLeft" class="muted"></span>
+        <button type="button" class="btn link" id="editMonthBtn">Edit month</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <div class="col-main">
+        <section class="calendar" aria-label="Calendar">
+          <div class="dows" aria-hidden="true">
+            <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+          </div>
+          <div id="calendar"></div>
+        </section>
+
+        <section class="card day-card" aria-labelledby="dayTitle">
+          <h2 id="dayTitle">Today</h2>
+          <ul id="dayList" class="entry-list"></ul>
+        </section>
+      </div>
+
+      <div class="col-side">
+        <section class="today" id="todayCard" aria-live="polite">
+          <div class="today-label">Left today</div>
+          <div class="today-amount" id="todayAmount">€0.00</div>
+          <div class="today-sub" id="todaySub"></div>
+        </section>
+
+        <div class="seg launcher" role="group" aria-label="Add an entry">
+          <button type="button" data-open="expense">Expense</button>
+          <button type="button" data-open="income">Money in</button>
+          <button type="button" data-open="loan">Lent</button>
+        </div>
+
+        <!-- New entry: inline on desktop, a bottom sheet on phones -->
+        <section class="card sheet" id="entrySheet" aria-labelledby="entryTitle">
+          <div class="grabber" aria-hidden="true"></div>
+          <div class="sheet-head">
+            <h2 id="entryTitle">New entry</h2>
+            <button type="button" class="btn link close-sheet">Cancel</button>
+          </div>
+          <form id="entryForm" novalidate>
+            <div class="seg" role="group" aria-label="Type">
+              <button type="button" data-type="expense" aria-pressed="true">Expense</button>
+              <button type="button" data-type="income" aria-pressed="false">Money in</button>
+              <button type="button" data-type="loan" aria-pressed="false">Lent</button>
+            </div>
+            <div class="field">
+              <label for="amountInput">Amount</label>
+              <input id="amountInput" class="big-input" inputmode="decimal" autocomplete="off" placeholder="0.00">
+            </div>
+            <div class="two">
+              <div class="field">
+                <label for="noteInput" id="noteLabel">What for</label>
+                <input id="noteInput" autocomplete="off" maxlength="60" placeholder="Groceries, coffee…">
+              </div>
+              <div class="field">
+                <label for="dateInput">Date</label>
+                <input id="dateInput" type="date">
+              </div>
+            </div>
+            <p class="hint" id="entryPreview"></p>
+            <p class="error" id="entryError" role="alert"></p>
+            <button type="submit" class="btn primary" id="entrySubmit">Add expense</button>
+          </form>
+        </section>
+
+        <section class="card owed-card" id="owedCard">
+          <div>
+            <div class="muted small">Owed to you</div>
+            <div class="owed-amount" id="owedAmount">€0</div>
+          </div>
+          <button type="button" class="btn outline" data-open="return">Money returned</button>
+        </section>
+
+        <!-- Money returned: inline on desktop, a bottom sheet on phones -->
+        <section class="card sheet" id="returnSheet" aria-labelledby="returnTitle">
+          <div class="grabber" aria-hidden="true"></div>
+          <div class="sheet-head">
+            <h2 id="returnTitle">Money returned</h2>
+            <span class="owed-note" id="owedNote"></span>
+            <button type="button" class="btn link close-sheet">Cancel</button>
+          </div>
+          <form id="returnForm" novalidate>
+            <div class="field">
+              <label for="returnAmount">Amount</label>
+              <input id="returnAmount" class="big-input" inputmode="decimal" autocomplete="off" placeholder="0.00">
+            </div>
+            <fieldset class="loan-pick">
+              <legend>Pays back</legend>
+              <div id="loanList"></div>
+            </fieldset>
+            <div class="summary" id="returnSummary"></div>
+            <p class="error" id="returnError" role="alert"></p>
+            <button type="submit" class="btn primary" id="returnSubmit">Confirm</button>
+          </form>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div class="backdrop" id="backdrop" hidden></div>
+  <div class="toast" id="toast" role="status" hidden>
+    <span id="toastText"></span>
+    <button type="button" class="btn link" id="toastUndo">Undo</button>
+  </div>
+
+  <script src="js/budget.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
