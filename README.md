@@ -11,8 +11,6 @@ A small web app that turns your monthly net income into a daily spending limit.
   - it skips top-ups from your own card and moves to savings;
   - it links payments you already logged by hand instead of adding them twice;
   - it recognises when someone who owes you pays you back.
-
-  See **[SETUP.md](SETUP.md)** to connect it.
 - **Month change.** When a month ends you see how it went and choose what to do with what's left, or how to cover an overspend. You can look back at earlier months.
 
 The layout works on phones and on desktop.
@@ -38,8 +36,6 @@ Only entries typed by hand are per device.
 
 The Revolut access code is stored on its own and never goes into a backup file.
 
-Before connecting Revolut, read **[Keep it private](SETUP.md#keep-it-private)** in SETUP.md. This repository is public, so the bank key, access code and backup files must never be committed.
-
 ## Project layout
 
 ```
@@ -52,7 +48,6 @@ js/app.js               the interface
 worker/worker.js        cloud function for the Revolut connection (Cloudflare Worker)
 worker/wrangler.toml    optional config for deploying it from the command line
 tests/                  tests for the maths, the Revolut matching and the cloud function
-SETUP.md                step-by-step Revolut setup
 ```
 
 ## How the limit is worked out

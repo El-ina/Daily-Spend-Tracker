@@ -1,5 +1,4 @@
 # Only needed if you deploy with the Wrangler command line tool.
-# The step-by-step guide in SETUP.md uses the Cloudflare dashboard instead.
 name = "daily-spend-revolut"
 main = "worker.js"
 compatibility_date = "2026-12-01"
