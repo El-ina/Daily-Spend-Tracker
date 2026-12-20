@@ -86,6 +86,14 @@
 
   function persist() {
     if (!Store.save(state.data)) toast('This browser is not saving data. Export a backup before closing.');
+    if (syncOn()) deviceSync.later();
+  }
+
+  // Removing an entry leaves a note of when, so other devices delete it too.
+  function forget(id) {
+    state.data.entries = state.data.entries.filter((e) => e.id !== id);
+    state.data.deleted = state.data.deleted || {};
+    state.data.deleted[id] = Date.now();
   }
 
   function plan(extraEntries = [], key = state.view) {
@@ -161,6 +169,7 @@
     const m = monthOf(key);
     const left = B.monthPlan(key, budgetOf(m), state.data.entries, state.today).left;
     m.closed = { left: B.round2(left), carry: state.carryChoice === 'yes' ? B.round2(left) : 0 };
+    m.u = Date.now();
     persist();
     showSetup('new');
   });
@@ -230,11 +239,11 @@
     }
     const key = currentKey();
     const existing = monthOf(key) || {};
-    state.data.months[key] = { ...existing, income, currency: $('currencyInput').value, carry: carryInto(key).amount };
+    state.data.months[key] = { ...existing, income, currency: $('currencyInput').value, carry: carryInto(key).amount, u: Date.now() };
     persist();
     state.view = key;
     showApp();
-    syncRevolut(false);
+    syncAll(false);
   });
 
   /* ---------- backup ---------- */
@@ -481,11 +490,13 @@
       }
     }
     const index = state.data.entries.indexOf(entry);
-    state.data.entries.splice(index, 1);
+    forget(id);
     state.chosenLoans.delete(id);
     persist();
     render();
     toast('Deleted ' + money(entry.amount), () => {
+      entry.u = Date.now();
+      if (state.data.deleted) delete state.data.deleted[id];
       state.data.entries.splice(Math.min(index, state.data.entries.length), 0, entry);
       persist();
       render();
@@ -574,7 +585,7 @@
     $('noteInput').value = '';
     render();
     toast('Added ' + money(e.amount), () => {
-      state.data.entries = state.data.entries.filter((x) => x.id !== e.id);
+      forget(e.id);
       persist();
       render();
     });
@@ -650,7 +661,7 @@
     closeSheet();
     render();
     toast(money(amount) + ' added to your budget', () => {
-      state.data.entries = state.data.entries.filter((x) => x.id !== e.id);
+      forget(e.id);
       persist();
       render();
     });
@@ -744,9 +755,11 @@
     toast('Saved: ' + result.added + ' added, ' + result.skipped + ' skipped');
   });
 
-  /* ---------- Revolut: connection ---------- */
+  /* ---------- the cloud function: Revolut and device sync ---------- */
 
-  const configured = () => !!(rev().url && Store.getSecret());
+  function configured() { return !!(rev().url && Store.getSecret()); }
+  var cryptoOk = !!(window.crypto && window.crypto.subtle);
+  const friendly = (err) => err.message === 'Failed to fetch' ? 'Could not reach the cloud function. Check the address.' : err.message;
 
   async function api(path, method = 'GET', body) {
     const base = (rev().url || '').replace(/\/+$/, '');
@@ -760,9 +773,60 @@
     return data;
   }
 
+  /* Device sync */
+
+  const PASS_KEY = 'daily-spend:sync-pass';
+  const DEVICE_KEY = 'daily-spend:device';
+  const SALT_KEY = 'daily-spend:sync-salt';
+  function deviceId() {
+    let id = Store.getLocal(DEVICE_KEY);
+    if (!/^[a-z0-9]{8,40}$/.test(id)) {
+      id = (Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)).replace(/[^a-z0-9]/g, '').slice(0, 24);
+      Store.setLocal(DEVICE_KEY, id);
+    }
+    return id;
+  }
+  function deviceSalt() {
+    let s = Store.getLocal(SALT_KEY);
+    if (!s) {
+      const bytes = cryptoOk ? window.crypto.getRandomValues(new Uint8Array(16)) : new Uint8Array(16);
+      s = btoa(String.fromCharCode.apply(null, bytes));
+      Store.setLocal(SALT_KEY, s);
+    }
+    return Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  }
+  function syncOn() { return cryptoOk && configured() && !!Store.getLocal(PASS_KEY); }
+
+  const deviceSync = window.Sync.createClient({
+    api,
+    deviceId: deviceId(),
+    salt: deviceSalt(),
+    passphrase: () => Store.getLocal(PASS_KEY),
+    getData: () => state.data,
+    setData: (d) => { state.data = d; Store.save(d); },
+    onChange: (st) => {
+      if (st.wrongPassphrase) Store.setLocal(PASS_KEY, '');
+      // Another device may have set up this month already.
+      if (!$('setup').hidden || !$('wrapup').hidden) { if (monthOf(currentKey())) { state.view = currentKey(); showApp(); } }
+      else if (!$('app').hidden && !st.syncing) render();
+      renderRevolutLink();
+      if (!$('revolutScreen').hidden) renderSettings();
+    },
+  });
+
+  function syncDevices() {
+    return syncOn() ? deviceSync.syncNow() : Promise.resolve();
+  }
+  function syncAll(forceRevolut) {
+    return syncDevices().then(() => syncRevolut(forceRevolut)).then(() => { if (syncOn()) deviceSync.later(500); });
+  }
+
+  /* Revolut */
+
   async function syncRevolut(force) {
     if (!configured() || state.syncing || !monthOf(currentKey())) return;
     const r = rev();
+    if (r.status && r.status.connected === false && !force) return;
     state.syncing = true;
     state.lastSyncTry = Date.now();
     renderRevolutLink();
@@ -774,103 +838,174 @@
       persist();
       if (n && !$('app').hidden) toast(n + ' new from Revolut');
     } catch (err) {
-      r.localError = err.message === 'Failed to fetch' ? 'Could not reach the cloud function. Check the address.' : err.message;
-      persist();
+      r.localError = friendly(err);
+      Store.save(state.data);
     } finally {
       state.syncing = false;
       if (!$('app').hidden) render();
-      if (!$('revolutScreen').hidden) renderRevolutScreen();
+      if (!$('revolutScreen').hidden) renderSettings();
     }
   }
 
   function needsAttention() {
     const s = rev().status;
     if (rev().localError || (s && s.lastError)) return true;
-    return !!(s && s.validUntil && Date.parse(s.validUntil) - Date.now() < 14 * 86400000);
+    if (syncOn() && deviceSync.status.error) return true;
+    return !!(s && s.connected && s.validUntil && Date.parse(s.validUntil) - Date.now() < 14 * 86400000);
   }
 
   function renderRevolutLink() {
     const link = $('revolutLink');
     const s = rev().status;
-    if (!configured() || !s || !s.connected) link.textContent = 'Connect Revolut';
-    else if (state.syncing) link.textContent = 'Revolut · syncing…';
-    else if (needsAttention()) link.textContent = 'Revolut · needs attention';
-    else link.textContent = 'Revolut · synced ' + timeOf(s.lastSync);
-    link.classList.toggle('attention', !!(s && s.connected && needsAttention()));
+    const revOn = configured() && s && s.connected;
+    const busy = state.syncing || deviceSync.status.syncing;
+    if (!revOn && !syncOn()) link.textContent = 'Sync & Revolut';
+    else if (busy) link.textContent = 'Syncing…';
+    else if (needsAttention()) link.textContent = (revOn ? 'Revolut' : 'Sync') + ' · needs attention';
+    else if (revOn) link.textContent = 'Revolut · synced ' + timeOf(s.lastSync);
+    else link.textContent = 'Synced ' + timeOf(deviceSync.status.lastSync);
+    link.classList.toggle('attention', (revOn || syncOn()) && needsAttention());
   }
 
-  function showRevolutScreen() {
+  function showSettings() {
     const r = rev();
     $('revUrl').value = r.url || '';
     $('revCode').value = Store.getSecret();
     $('revStart').value = r.start || currentKey() + '-01';
     $('revStart').max = state.today;
-    $('revFormError').textContent = '';
+    $('syncPass').value = '';
+    for (const id of ['cfError', 'syncError']) $(id).textContent = '';
     showScreen('revolutScreen');
-    renderRevolutScreen();
+    renderSettings();
     if (configured()) {
-      api('/status').then((s) => { rev().status = s; rev().localError = null; persist(); renderRevolutScreen(); })
-        .catch((err) => { rev().localError = err.message; renderRevolutScreen(); });
+      api('/status').then((s) => { rev().status = s; rev().localError = null; Store.save(state.data); renderSettings(); })
+        .catch((err) => { rev().localError = friendly(err); renderSettings(); });
     }
   }
 
-  function renderRevolutScreen() {
+  function renderSettings() {
     const r = rev();
     const s = r.status || {};
-    const connected = configured() && s.connected;
-    $('revState').textContent = connected ? 'Connected' : 'Not connected';
+    const ready = configured();
+    $('cfState').textContent = ready ? 'Saved on this device.' : 'Needed for both device sync and Revolut.';
+
+    // Device sync
+    const on = syncOn();
+    const st = deviceSync.status;
+    $('syncForm').hidden = on;
+    $('syncOnBox').hidden = !on;
+    $('syncDot').classList.toggle('on', on && !st.error);
+    $('syncState').textContent = !cryptoOk ? 'Needs the app to be opened over https'
+      : on ? (st.syncing ? 'Syncing…' : 'On' + (st.devices ? ' · ' + st.devices + (st.devices === 1 ? ' device' : ' devices') : ''))
+      : 'Off';
+    $('syncLast').textContent = st.syncing ? 'Syncing…' : timeOf(st.lastSync);
+    $('syncOnError').textContent = st.error || (st.unreadable ? st.unreadable + ' device copy could not be read (different passphrase).' : '');
+    $('syncOn').disabled = !ready || !cryptoOk;
+    if (!ready) $('syncError').textContent = $('syncError').textContent || 'Save the cloud function address and access code first.';
+    else if ($('syncError').textContent === 'Save the cloud function address and access code first.') $('syncError').textContent = '';
+
+    // Revolut
+    const connected = ready && s.connected;
+    $('revState').textContent = connected ? '· connected' : '· not connected';
     $('revDot').classList.toggle('on', !!connected);
     const acc = (s.accounts || []).map((a) => a.currency).filter(Boolean);
-    $('revAccount').textContent = connected ? 'Personal account' + (acc.length ? ' · ' + [...new Set(acc)].join(', ') : '') : 'Fill in the details below, then connect.';
-    $('revLastSync').textContent = connected ? (state.syncing ? 'Syncing…' : timeOf(s.lastSync)) : '–';
+    $('revAccount').textContent = connected ? 'Personal account' + (acc.length ? ' · ' + [...new Set(acc)].join(', ') : '') : '';
+    $('revLastSync').textContent = connected ? (state.syncing ? 'Checking…' : timeOf(s.lastSync)) : '–';
     $('revError').textContent = r.localError || s.lastError || '';
-    $('revSyncNow').disabled = !connected || state.syncing;
+    $('revSyncNow').hidden = !connected;
+    $('revSyncNow').disabled = state.syncing;
+    $('revConnect').disabled = !ready;
+    $('revConnect').textContent = connected ? 'Reconnect Revolut' : 'Connect Revolut';
+    $('revConnect').classList.toggle('primary', !connected);
+    $('revConnect').classList.toggle('ghost', !!connected);
     $('revDisconnect').hidden = !connected;
-    $('revConnect').textContent = connected ? 'Save and reconnect' : 'Connect Revolut';
 
     const until = s.validUntil ? Date.parse(s.validUntil) : null;
     const daysLeft = until ? Math.ceil((until - Date.now()) / 86400000) : null;
     const ending = connected && daysLeft !== null && daysLeft < 14;
     const refused = connected && /renew|refused|ended/i.test(s.lastError || '');
     $('revRenewCard').hidden = !(ending || refused);
-    $('revRenewTitle').textContent = daysLeft !== null && daysLeft <= 0 || refused ? 'Access has ended' : 'Access ends in ' + daysLeft + (daysLeft === 1 ? ' day' : ' days');
+    $('revRenewTitle').textContent = (daysLeft !== null && daysLeft <= 0) || refused ? 'Access has ended' : 'Access ends in ' + daysLeft + (daysLeft === 1 ? ' day' : ' days');
   }
 
   async function startConnect() {
-    const r = rev();
-    $('revFormError').textContent = '';
+    const startDate = $('revStart').value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || startDate > state.today) { $('revError').textContent = 'Pick the first day to import, up to today.'; return; }
+    rev().start = startDate;
+    persist();
+    $('revError').textContent = '';
     $('revConnect').disabled = true;
     $('revRenew').disabled = true;
     try {
-      const res = await api('/connect', 'POST', { start: r.start });
+      const res = await api('/connect', 'POST', { start: startDate });
       if (!res.url) throw new Error('No approval link came back.');
       window.location.href = res.url;
     } catch (err) {
-      $('revFormError').textContent = err.message === 'Failed to fetch' ? 'Could not reach the cloud function. Check the address.' : err.message;
+      $('revError').textContent = friendly(err);
       $('revConnect').disabled = false;
       $('revRenew').disabled = false;
     }
   }
 
-  $('revolutLink').addEventListener('click', showRevolutScreen);
+  $('revolutLink').addEventListener('click', showSettings);
+  $('joinSync').addEventListener('click', showSettings);
   $('revBack').addEventListener('click', () => { monthOf(currentKey()) ? showApp() : start(); });
-  $('revSyncNow').addEventListener('click', () => syncRevolut(true));
-  $('revRenew').addEventListener('click', startConnect);
-  $('revForm').addEventListener('submit', (e) => {
+
+  $('cfForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const url = $('revUrl').value.trim();
     const code = $('revCode').value.trim();
-    const startDate = $('revStart').value;
-    if (!/^https:\/\/[^\s/]+/.test(url)) { $('revFormError').textContent = 'Enter the cloud function address, starting with https://'; return; }
-    if (code.length < 16) { $('revFormError').textContent = 'The access code should be at least 16 characters.'; return; }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || startDate > state.today) { $('revFormError').textContent = 'Pick the first day to import, up to today.'; return; }
-    const r = rev();
-    r.url = url.replace(/\/+$/, '');
-    r.start = startDate;
+    if (!/^https:\/\/[^\s/]+/.test(url)) { $('cfError').textContent = 'Enter the address, starting with https://'; return; }
+    if (code.length < 16) { $('cfError').textContent = 'The access code should be at least 16 characters.'; return; }
+    rev().url = url.replace(/\/+$/, '');
     Store.setSecret(code);
     persist();
-    startConnect();
+    $('cfError').textContent = '';
+    try {
+      rev().status = await api('/status');
+      rev().localError = null;
+      Store.save(state.data);
+      $('cfState').textContent = 'Saved and working.';
+      toast('Cloud function saved');
+    } catch (err) {
+      $('cfError').textContent = friendly(err);
+    }
+    renderSettings();
   });
+
+  $('syncForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const pass = $('syncPass').value;
+    if (pass.length < 12) { $('syncError').textContent = 'Use at least 12 characters. A few random words work well.'; return; }
+    $('syncError').textContent = '';
+    Store.setLocal(PASS_KEY, pass);
+    $('syncPass').value = '';
+    $('syncOn').disabled = true;
+    const st = await deviceSync.syncNow();
+    $('syncOn').disabled = false;
+    if (st && st.wrongPassphrase) {
+      $('syncError').textContent = st.error;
+    } else if (st && st.error) {
+      $('syncError').textContent = st.error;
+      Store.setLocal(PASS_KEY, '');
+    } else {
+      toast(st && st.devices > 1 ? 'Sync on · merged with your other devices' : 'Sync on');
+    }
+    renderSettings();
+  });
+  $('syncNowBtn').addEventListener('click', () => deviceSync.syncNow());
+  $('syncOff').addEventListener('click', () => {
+    if (!window.confirm('Turn off sync on this device? Your data stays here and on your other devices.')) return;
+    Store.setLocal(PASS_KEY, '');
+    deviceSync.status.lastSync = null;
+    deviceSync.status.error = null;
+    renderSettings();
+    renderRevolutLink();
+  });
+
+  $('revSyncNow').addEventListener('click', () => syncRevolut(true));
+  $('revConnect').addEventListener('click', startConnect);
+  $('revRenew').addEventListener('click', startConnect);
   $('revDisconnect').addEventListener('click', async () => {
     if (!window.confirm('Disconnect Revolut? Entries already imported stay.')) return;
     try {
@@ -881,7 +1016,7 @@
     r.inbox = [];
     r.localError = null;
     persist();
-    renderRevolutScreen();
+    renderSettings();
     toast('Revolut disconnected');
   });
 
@@ -892,13 +1027,14 @@
     history.replaceState(null, '', window.location.pathname + window.location.search);
     if (h === '#revolut-connected') {
       toast('Revolut connected');
+      rev().status = Object.assign({}, rev().status, { connected: true });
       return 'connected';
     }
     const reason = decodeURIComponent(h.split('=')[1] || '');
     rev().localError = reason === 'expired'
       ? 'The approval took too long or was already used. Try connecting again.'
       : 'Revolut access was not approved (' + reason + ').';
-    persist();
+    Store.save(state.data);
     return 'error';
   }
 
@@ -964,13 +1100,14 @@
     state.today = B.ymd(new Date());
     const key = currentKey();
     const back = handleReturnFromBank();
-    if (back === 'error') { showRevolutScreen(); return; }
+    if (back === 'error') { showSettings(); return; }
     if (monthOf(key)) {
       state.view = key;
       showApp();
-      syncRevolut(false);
+      syncAll(false);
       return;
     }
+    syncDevices();
     const prev = latestMonthBefore(key);
     if (prev && !monthOf(prev).closed) showWrapUp(prev);
     else showSetup('new');
@@ -989,7 +1126,8 @@
   }, 60 * 1000);
 
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && Date.now() - state.lastSyncTry > 15 * 60 * 1000) syncRevolut(false);
+    if (document.visibilityState !== 'visible') return;
+    if (Date.now() - state.lastSyncTry > 5 * 60 * 1000) { state.lastSyncTry = Date.now(); syncAll(false); }
   });
 
   start();

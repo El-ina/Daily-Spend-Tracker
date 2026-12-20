@@ -68,6 +68,7 @@
           <button type="submit" class="btn primary" id="setupSubmit">Start December</button>
           <button type="button" class="btn ghost" id="setupCancel" hidden>Cancel</button>
         </div>
+        <button type="button" class="btn link join-sync" id="joinSync">Already using Daily spend on another device? Turn on sync</button>
         <div class="backup">
           <span class="muted">Backup</span>
           <button type="button" class="btn link" id="exportBtn">Export data</button>
@@ -85,26 +86,74 @@
     </div>
   </section>
 
-  <!-- Revolut connection -->
+  <!-- Sync & Revolut settings -->
   <section id="revolutScreen" class="screen" hidden>
     <header class="topbar"><span class="brand">Daily spend</span></header>
     <div class="screen-body rev-body">
       <button type="button" class="btn link back" id="revBack">← Back</button>
-      <h1>Revolut</h1>
+      <h1>Sync &amp; Revolut</h1>
 
-      <div class="card rev-card" id="revStatusCard">
+      <form class="card rev-card" id="cfForm" novalidate>
+        <div>
+          <div class="strong">Cloud function</div>
+          <div class="muted small" id="cfState">Needed for both device sync and Revolut.</div>
+        </div>
+        <div class="field">
+          <label for="revUrl">Address</label>
+          <input id="revUrl" type="url" inputmode="url" autocomplete="off" placeholder="https://daily-spend-revolut.yourname.workers.dev">
+        </div>
+        <div class="field">
+          <label for="revCode">Access code</label>
+          <input id="revCode" type="password" autocomplete="off" placeholder="The ACCESS_CODE you set in Cloudflare">
+          <span class="muted small">Saved on this device only, never in backups.</span>
+        </div>
+        <p class="error" id="cfError" role="alert"></p>
+        <button type="submit" class="btn ghost" id="cfSave">Save</button>
+      </form>
+
+      <section class="card rev-card" id="syncCard">
         <div class="rev-head">
           <div>
-            <div class="strong" id="revState">Not connected</div>
+            <div class="strong">Sync between devices</div>
+            <div class="muted small" id="syncState">Off</div>
+          </div>
+          <span class="state-dot" id="syncDot"></span>
+        </div>
+        <form class="sync-off" id="syncForm" novalidate>
+          <div class="field">
+            <label for="syncPass">Sync passphrase</label>
+            <input id="syncPass" type="password" autocomplete="new-password" placeholder="At least 12 characters">
+            <span class="muted small">Your data is encrypted with it before it leaves this device. Use the same one on every device and write it down: it can’t be recovered.</span>
+          </div>
+          <p class="error" id="syncError" role="alert"></p>
+          <button type="submit" class="btn primary" id="syncOn">Turn on sync</button>
+        </form>
+        <div class="sync-on" id="syncOnBox" hidden>
+          <div class="rev-row"><span class="muted">Last synced</span><span id="syncLast">–</span></div>
+          <p class="error" id="syncOnError" role="alert"></p>
+          <button type="button" class="btn ghost" id="syncNowBtn">Sync now</button>
+          <button type="button" class="btn link danger" id="syncOff">Turn off on this device</button>
+        </div>
+      </section>
+
+      <section class="card rev-card" id="revStatusCard">
+        <div class="rev-head">
+          <div>
+            <div class="strong">Revolut <span class="muted small" id="revState">· not connected</span></div>
             <div class="muted small" id="revAccount"></div>
           </div>
           <span class="state-dot" id="revDot"></span>
         </div>
         <div class="rev-row"><span class="muted">Last sync</span><span id="revLastSync">–</span></div>
         <div class="rev-row"><span class="muted">Checks for new payments</span><span>Every 6 hours and when you open the app</span></div>
+        <div class="field">
+          <label for="revStart">Import payments from</label>
+          <input id="revStart" type="date">
+        </div>
         <p class="error" id="revError" role="alert"></p>
-        <button type="button" class="btn ghost" id="revSyncNow">Sync now</button>
-      </div>
+        <button type="button" class="btn primary" id="revConnect">Connect Revolut</button>
+        <button type="button" class="btn ghost" id="revSyncNow">Check Revolut now</button>
+      </section>
 
       <div class="card rev-card warn" id="revRenewCard" hidden>
         <div>
@@ -113,24 +162,6 @@
         </div>
         <button type="button" class="btn primary" id="revRenew">Renew access</button>
       </div>
-
-      <form class="card rev-card" id="revForm" novalidate>
-        <div class="field">
-          <label for="revUrl">Cloud function address</label>
-          <input id="revUrl" type="url" inputmode="url" autocomplete="off" placeholder="https://daily-spend-revolut.yourname.workers.dev">
-        </div>
-        <div class="field">
-          <label for="revCode">Access code</label>
-          <input id="revCode" type="password" autocomplete="off" placeholder="The ACCESS_CODE you set in Cloudflare">
-          <span class="muted small">Saved on this device only, never in backups.</span>
-        </div>
-        <div class="field">
-          <label for="revStart">Import payments from</label>
-          <input id="revStart" type="date">
-        </div>
-        <p class="error" id="revFormError" role="alert"></p>
-        <button type="submit" class="btn primary" id="revConnect">Connect Revolut</button>
-      </form>
 
       <button type="button" class="btn link danger" id="revDisconnect" hidden>Disconnect Revolut</button>
     </div>
@@ -147,7 +178,7 @@
       </div>
       <div class="top-meta">
         <span id="monthLeft" class="muted"></span>
-        <button type="button" class="btn link" id="revolutLink">Connect Revolut</button>
+        <button type="button" class="btn link" id="revolutLink">Sync &amp; Revolut</button>
         <button type="button" class="btn link" id="editMonthBtn">Edit month</button>
       </div>
     </header>
@@ -275,6 +306,7 @@
 
   <script src="js/budget.js"></script>
   <script src="js/revolut.js"></script>
+  <script src="js/sync.js"></script>
   <script src="js/store.js"></script>
   <script src="js/app.js"></script>
 </body>

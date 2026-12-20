@@ -51,9 +51,22 @@
     }
   }
 
+  // Small per-device settings that are never synced or backed up.
+  const memoryLocal = {};
+  function getLocal(key) {
+    try { return localStorage.getItem(key) || ''; } catch (e) { return memoryLocal[key] || ''; }
+  }
+  function setLocal(key, value) {
+    try {
+      if (value) localStorage.setItem(key, value); else localStorage.removeItem(key);
+    } catch (e) {
+      memoryLocal[key] = value || '';
+    }
+  }
+
   function newId() {
     return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   }
 
-  root.Store = { load, save, valid, newId, getSecret, setSecret };
+  root.Store = { load, save, valid, newId, getSecret, setSecret, getLocal, setLocal };
 })(window);

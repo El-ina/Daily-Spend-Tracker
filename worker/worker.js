@@ -16,7 +16,13 @@
  *   POST /connect       { start } → { url } to approve access in Revolut
  *   GET  /callback      Enable Banking sends you back here after approval
  *   POST /sync          { since } → reads new transactions (if stale) and returns them
- *   POST /disconnect    ends access and forgets everything
+ *   POST /disconnect    ends Revolut access and forgets the transactions
+ *   GET  /vault         every device's encrypted copy of your app data
+ *   PUT  /vault/<id>    { blob } saves this device's encrypted copy
+ *
+ * Device sync: the app encrypts your data with a passphrase before sending it.
+ * This function only stores the scrambled result; it cannot read it.
+ * Each device writes only its own slot, so devices never overwrite each other.
  */
 
 const EB = 'https://api.enablebanking.com';
@@ -24,6 +30,7 @@ const DAY = 86400000;
 const KEEP_DAYS = 120;        // transactions older than this are dropped
 const REFETCH_DAYS = 10;      // each sync re-reads this many recent days
 const MIN_SYNC_GAP = 5 * 60 * 1000;
+const MAX_VAULT = 5 * 1024 * 1024; // per device
 
 export default {
   async fetch(request, env, ctx) {
@@ -57,6 +64,14 @@ export async function route(request, env, ctx) {
     return json({ status: await status(env), transactions: all.filter((t) => t.date >= since) }, 200, env);
   }
   if (url.pathname === '/disconnect' && request.method === 'POST') return json(await disconnect(env), 200, env);
+  if (url.pathname === '/vault' && request.method === 'GET') return json(await vaultList(env), 200, env);
+  const slot = url.pathname.match(/^\/vault\/([a-z0-9]{8,40})$/);
+  if (slot && request.method === 'PUT') {
+    const b = await body(request);
+    if (typeof b.blob !== 'string' || !b.blob) return json({ error: 'Nothing to save.' }, 400, env);
+    if (b.blob.length > MAX_VAULT) return json({ error: 'Your data is too large to sync.' }, 413, env);
+    return json(await vaultPut(env, slot[1], b.blob), 200, env);
+  }
   return json({ error: 'Not found' }, 404, env);
 }
 
@@ -65,7 +80,7 @@ function cors(env) {
   try { origin = new URL(env.APP_URL).origin; } catch (e) { /* not set yet */ }
   return {
     'Access-Control-Allow-Origin': origin,
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
     'Access-Control-Allow-Headers': 'Authorization, Content-Type',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
@@ -326,4 +341,26 @@ function hash(s) {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
   return 'h' + (h >>> 0).toString(36);
+}
+
+/* ---------- device sync (encrypted by the app; stored as-is) ---------- */
+
+async function vaultList(env) {
+  const devices = [];
+  let cursor;
+  do {
+    const page = await env.DATA.list({ prefix: 'vault:', cursor });
+    for (const k of page.keys) {
+      const v = await getJSON(env, k.name);
+      if (v && v.blob) devices.push({ id: k.name.slice(6), updatedAt: v.updatedAt || null, blob: v.blob });
+    }
+    cursor = page.list_complete ? null : page.cursor;
+  } while (cursor);
+  return { devices };
+}
+
+async function vaultPut(env, id, blob) {
+  const updatedAt = new Date().toISOString();
+  await putJSON(env, 'vault:' + id, { blob, updatedAt });
+  return { updatedAt };
 }

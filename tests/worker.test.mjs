@@ -17,6 +17,7 @@ function kv() {
     async get(k) { return m.has(k) ? m.get(k) : null; },
     async put(k, v) { m.set(k, v); },
     async delete(k) { m.delete(k); },
+    async list({ prefix = '' } = {}) { return { keys: [...m.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name })), list_complete: true }; },
   };
 }
 const envWith = (extra = {}) => ({
@@ -130,4 +131,19 @@ test('normalize handles direction, names and missing ids', () => {
   assert.deepEqual([card.dir, card.amount, card.name], ['out', 4.2, 'Coffee Lab']);
   assert.match(card.id, /^h/);
   assert.equal(normalize({ transaction_amount: { amount: '5', currency: 'EUR' }, status: 'PDNG', booking_date: '2026-12-03' }), null);
+});
+
+test('each device keeps its own encrypted slot', async () => {
+  const env = envWith();
+  const put = (id, blob) => run(env, req('PUT', '/vault/' + id, { blob }));
+  assert.equal((await put('phone1234', 'AAA')).status, 200);
+  assert.equal((await put('laptop5678', 'BBB')).status, 200);
+  assert.equal((await put('phone1234', 'CCC')).status, 200);
+  const v = await (await run(env, req('GET', '/vault'))).json();
+  assert.deepEqual(v.devices.map((d) => [d.id, d.blob]).sort(), [['laptop5678', 'BBB'], ['phone1234', 'CCC']]);
+  assert.equal((await put('BAD/ID', 'x')).status, 404);
+  assert.equal((await run(env, req('GET', '/vault', null, { Authorization: 'Bearer nope-nope-nope-nope-nope' }))).status, 401);
+  // Disconnecting Revolut keeps the synced data.
+  await run(env, req('POST', '/disconnect'));
+  assert.equal((await (await run(env, req('GET', '/vault'))).json()).devices.length, 2);
 });

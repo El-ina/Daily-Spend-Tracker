@@ -183,7 +183,7 @@
       const base = { id: newId(), date: tx.date, amount: B.round2(tx.amount), rid: tx.id, ts: ts++ };
       if (choice === 'same') {
         const match = data.entries.find((e) => e.id === suggestions[tx.id].matchId);
-        if (match) match.rid = tx.id;
+        if (match) { match.rid = tx.id; match.u = Date.now(); }
         skipped++;
       } else if (choice === 'expense' || choice === 'new') {
         data.entries.push({ ...base, type: 'expense', note: tx.name });

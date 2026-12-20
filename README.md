@@ -11,6 +11,7 @@ A small web app that turns your monthly net income into a daily spending limit.
   - it skips top-ups from your own card and moves to savings;
   - it links payments you already logged by hand instead of adding them twice;
   - it recognises when someone who owes you pays you back.
+- **Sync between your devices (optional).** Turn it on with a passphrase and every device shows the same data. Everything is encrypted on the device before it is uploaded, so the server only ever stores unreadable data.
 - **Month change.** When a month ends you see how it went and choose what to do with what's left, or how to cover an overspend. You can look back at earlier months.
 
 The layout works on phones and on desktop.
@@ -28,13 +29,15 @@ It is a static site with no build step and no dependencies.
 
 ## Your data
 
-Entries are saved in the browser you use (`localStorage`). Each browser and device keeps its own copy.
-Use **Edit month → Export data / Import data** to move it between them.
+Entries are saved in the browser you use (`localStorage`), so the app also works offline.
 
-With Revolut connected, every device pulls the same Revolut payments, so those stay in step automatically.
-Only entries typed by hand are per device.
+With device sync on, each device encrypts its copy with your passphrase (PBKDF2 + AES-GCM) and uploads it to its own slot.
+On every sync a device downloads all slots, decrypts them and merges them: newer changes win and deletions carry over.
+The passphrase never leaves your devices.
 
-The Revolut access code is stored on its own and never goes into a backup file.
+Without sync, use **Edit month → Export data / Import data** to move data between devices.
+
+The access code and sync passphrase are stored only on each device and never go into a backup file.
 
 ## Project layout
 
@@ -43,11 +46,12 @@ index.html              page structure
 css/styles.css          styles (phone first, desktop from 900px wide)
 js/budget.js            budget maths, no DOM
 js/revolut.js           turning Revolut payments into entries, no DOM
+js/sync.js              encrypting, merging and syncing between devices
 js/store.js             saving to localStorage
 js/app.js               the interface
 worker/worker.js        cloud function for the Revolut connection (Cloudflare Worker)
 worker/wrangler.toml    optional config for deploying it from the command line
-tests/                  tests for the maths, the Revolut matching and the cloud function
+tests/                  tests for the maths, Revolut matching, sync and the cloud function
 ```
 
 ## How the limit is worked out
@@ -64,5 +68,5 @@ Money out is expenses plus loans. Money in is extra income plus returned loans.
 ## Tests
 
 ```sh
-node --test tests/budget.test.js tests/revolut.test.js tests/worker.test.mjs
+node --test tests/budget.test.js tests/revolut.test.js tests/sync.test.js tests/worker.test.mjs
 ```

@@ -285,6 +285,10 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 #revolutLink.attention { color: var(--over); }
 .month-nav { font-size: 14px; min-height: 32px; padding: 0 2px; }
 
+.join-sync { align-self: flex-start; padding: 0; text-align: left; white-space: normal; font-size: 14px; color: var(--gold); }
+.sync-off, .sync-on { display: flex; flex-direction: column; gap: 14px; }
+.rev-body h1 { margin-bottom: 4px; }
+
 /* New from Revolut */
 .rev-banner { order: 3; display: flex; justify-content: space-between; align-items: center; gap: 12px; border: 1.5px solid var(--gold); }
 .btn.gold-btn { background: var(--gold); color: var(--bg); min-height: 44px; font-size: 15px; padding: 0 18px; border-radius: 10px; }
