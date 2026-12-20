@@ -379,7 +379,8 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
   #returnSubmit { background: transparent; border: 1.5px solid var(--gold); color: var(--gold); }
 
   .screen-body { max-width: 1160px; margin: 0 auto; padding: 72px 40px; }
-  .setup-body { flex-direction: row; align-items: center; gap: 72px; }
+  .setup-body { flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 40px 72px; }
+  .join-card { flex: 1 0 100%; padding: 20px 24px; }
   .wrap-body { max-width: 640px; }
   .wrap-amount { font-size: 60px; }
   .rev-body { max-width: 600px; padding-top: 48px; }
