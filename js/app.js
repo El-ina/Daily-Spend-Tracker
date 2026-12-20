@@ -14,20 +14,77 @@
   const state = {
     data: Store.load(),
     today: B.ymd(new Date()),
-    view: null,             // the month on screen (YYYY-MM)
+    view: null,             // the pay period on screen (its key)
     selected: null,         // the day shown in the list and opened in the calendar
     entryType: 'expense',
     returnTouched: false,   // has the person ticked loans by hand?
     chosenLoans: new Set(),
     setupMode: 'new',
-    wrapMonth: null,
+    setupPeriod: null,      // { start, end } the setup screen is about
+    wrapKey: null,          // the period being closed
+    arrival: null,          // the day the new salary arrived
+    pendingClose: null,     // what to do with the old period, saved when the new one starts
+    paydayMode: 'first',
+    paydayFrom: 'app',
+    draftPayday: null,
     carryChoice: 'yes',
     reviewChoices: {},      // group key → chosen option
     syncing: false,
     lastSyncTry: 0,
   };
-  const currentKey = () => state.today.slice(0, 7);
-  const monthOf = (key) => state.data.months[key];
+  /*
+   * Pay periods live in data.months. Older ones are calendar months keyed "YYYY-MM";
+   * newer ones are keyed by the day the salary arrived ("YYYY-MM-DD") and carry
+   * start and end. A period ends the day before the next one starts. The newest
+   * one ends the day before the next expected payday, and if the salary is late
+   * it stretches a couple of days at a time until it arrives.
+   */
+  const GRACE = 2;
+  const isMonthKey = (k) => /^\d{4}-\d{2}$/.test(k);
+  const monthOf = (key) => (key ? state.data.months[key] : undefined);
+  function startOf(key) {
+    const m = monthOf(key);
+    return (m && m.start) || (isMonthKey(key) ? key + '-01' : key);
+  }
+  function setupKeys() {
+    return Object.keys(state.data.months)
+      .filter((k) => state.data.months[k] && state.data.months[k].income > 0)
+      .sort((a, b) => startOf(a).localeCompare(startOf(b)));
+  }
+  function currentKey() {
+    const keys = setupKeys().filter((k) => startOf(k) <= state.today);
+    return keys.length ? keys[keys.length - 1] : null;
+  }
+  function nextKeyOf(key) {
+    const keys = setupKeys();
+    const i = keys.indexOf(key);
+    return i >= 0 && startOf(keys[i + 1] || '9999') <= state.today ? keys[i + 1] || null : null;
+  }
+  function prevKeyOf(key) {
+    const keys = setupKeys();
+    const i = keys.indexOf(key);
+    return i > 0 ? keys[i - 1] : null;
+  }
+  // The payday rule, or a stand-in until one is set: the day the newest period began.
+  function payRule() {
+    const p = state.data.payday;
+    if (p && p.day) return p;
+    const keys = setupKeys();
+    return { day: keys.length ? Number(startOf(keys[keys.length - 1]).slice(8, 10)) : 1, weekend: 'same' };
+  }
+  function plannedEnd(key) {
+    const m = monthOf(key);
+    return (m && m.end) || (isMonthKey(key) ? B.lastOfMonth(key) : B.periodFrom(startOf(key), payRule()).end);
+  }
+  function endOf(key) {
+    const next = nextKeyOf(key);
+    if (next) return B.addDays(startOf(next), -1);
+    const planned = plannedEnd(key);
+    if (state.today <= planned) return planned;
+    const late = B.addDays(planned, GRACE + ((monthOf(key) && monthOf(key).wait) || 0));
+    return late > state.today ? late : state.today;
+  }
+  const isLate = (key) => !nextKeyOf(key) && state.today > plannedEnd(key);
   // Savings come off the top: the app plans only with what's left to spend.
   function savedOf(m) {
     if (!m || !m.save || !(m.save.value > 0)) return 0;
@@ -36,21 +93,24 @@
   }
   const budgetOf = (m) => m.income - savedOf(m) + (m.carry || 0);
   const isPast = () => state.view !== currentKey();
+  const isFullMonth = (s, e) => s.slice(8) === '01' && e === B.lastOfMonth(s.slice(0, 7));
+  function rangeLabel(s, e, withYear) {
+    if (isFullMonth(s, e)) return monthName(s.slice(0, 7), withYear ? { month: 'long', year: 'numeric' } : { month: 'long' });
+    const y = withYear && e.slice(0, 4) !== state.today.slice(0, 4) ? ' ' + e.slice(0, 4) : '';
+    return shortDate(s) + ' – ' + shortDate(e) + y;
+  }
+  const periodLabel = (key, withYear) => rangeLabel(startOf(key), endOf(key), withYear);
+  const navLabel = (key) => (isFullMonth(startOf(key), endOf(key)) ? monthShort(startOf(key).slice(0, 7)) : shortDate(startOf(key)));
+  const ordinal = (n) => n + (n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th');
+  const dayDate = (s) => B.parseYmd(s).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
   const rev = () => R.revolutState(state.data);
 
   /* ---------- formatting ---------- */
 
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  function setupKeys() {
-    return Object.keys(state.data.months).filter((k) => state.data.months[k] && state.data.months[k].income > 0).sort();
-  }
-  function latestMonthBefore(key) {
-    const keys = setupKeys().filter((k) => k < key);
-    return keys.length ? keys[keys.length - 1] : null;
-  }
   function currency() {
-    const m = monthOf(state.view || currentKey()) || monthOf(currentKey()) || monthOf(latestMonthBefore(currentKey()) || '');
+    const m = monthOf(state.view) || monthOf(currentKey()) || monthOf(setupKeys().slice(-1)[0]);
     return (m && m.currency) || 'EUR';
   }
   function money(n, digits = 2, cur = currency()) {
@@ -75,7 +135,6 @@
     const [y, m] = key.split('-').map(Number);
     return new Date(y, m - 1, 1).toLocaleDateString('en-GB', opts);
   }
-  const monthOnly = (key) => monthName(key, { month: 'long' });
   const monthShort = (key) => monthName(key, { month: 'short' });
   const shortDate = (s) => B.parseYmd(s).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
   const longDate = (s) => B.parseYmd(s).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -85,11 +144,6 @@
     const t = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
     return B.ymd(d) === state.today ? t : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ', ' + t;
   }
-  function nextKey(key) {
-    const [y, m] = key.split('-').map(Number);
-    return B.ymd(new Date(y, m, 1)).slice(0, 7);
-  }
-
   function persist() {
     if (!Store.save(state.data)) toast('This browser is not saving data. Export a backup before closing.');
     if (syncOn()) deviceSync.later();
@@ -102,24 +156,138 @@
     state.data.deleted[id] = Date.now();
   }
 
-  function plan(extraEntries = [], key = state.view) {
-    return B.monthPlan(key, budgetOf(monthOf(key)), state.data.entries.concat(extraEntries), state.today);
+  function planOf(key, extraEntries = [], end = endOf(key)) {
+    return B.periodPlan(startOf(key), end, budgetOf(monthOf(key)), state.data.entries.concat(extraEntries), state.today);
   }
+  const plan = (extraEntries = [], key = state.view) => planOf(key, extraEntries);
 
   function showScreen(id) {
-    for (const s of ['wrapup', 'setup', 'revolutScreen', 'app']) $(s).hidden = s !== id;
+    for (const s of ['welcome', 'payday', 'wrapup', 'setup', 'revolutScreen', 'app']) $(s).hidden = s !== id;
     window.scrollTo(0, 0);
   }
 
-  /* ---------- end of a month ---------- */
+  /* ---------- first visit and payday ---------- */
+
+  function showWelcome() {
+    showScreen('welcome');
+  }
+  $('startFresh').addEventListener('click', () => { state.draftPayday = null; showPayday('first'); });
+
+  function showPayday(mode, from = 'app') {
+    state.paydayMode = mode;
+    state.paydayFrom = from;
+    if (!state.draftPayday || mode !== 'first') {
+      const r = state.data.payday || { day: 1, weekend: 'after' };
+      state.draftPayday = { day: r.day, weekend: r.weekend || 'same' };
+    }
+    $('paydayStep').hidden = mode !== 'first';
+    $('paydaySteps').hidden = mode !== 'first';
+    $('paydayNext').textContent = mode === 'first' ? 'Next' : 'Save';
+    $('paydayError').textContent = '';
+    renderPayday();
+    showScreen('payday');
+  }
+
+  function nextPaydayAfter(today, rule) {
+    const t = B.parseYmd(today);
+    for (let k = 0; k <= 2; k++) {
+      const first = new Date(t.getFullYear(), t.getMonth() + k, 1);
+      const p = B.paydayIn(first.getFullYear(), first.getMonth() + 1, rule);
+      if (p > today) return p;
+    }
+    return null;
+  }
+
+  function ruleText(r) {
+    const when = r.day >= 29 ? ordinal(r.day) + ' (or the last day)' : ordinal(r.day);
+    return 'The ' + when + (r.weekend === 'after' ? ', or the Monday after a weekend' : r.weekend === 'before' ? ', or the Friday before a weekend' : '');
+  }
+
+  function renderPayday() {
+    const r = state.draftPayday;
+    let html = '';
+    for (let n = 1; n <= 31; n++) html += '<button type="button" data-day="' + n + '" aria-pressed="' + (n === r.day) + '">' + n + '</button>';
+    $('paydayGrid').innerHTML = html;
+    for (const b of document.querySelectorAll('[data-weekend]')) b.setAttribute('aria-pressed', String(b.dataset.weekend === r.weekend));
+    const runs = r.day === 1 ? '1st → end of the month' : ordinal(r.day) + ' → ' + ordinal(r.day - 1);
+    const next = nextPaydayAfter(state.today, r);
+    $('paydaySummary').textContent = 'On the ' + ordinal(r.day) + ' · periods run ' + runs;
+    $('paydayNextOne').textContent = next ? 'Next one: ' + dayDate(next) + '.' : '';
+  }
+  $('paydayGrid').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-day]');
+    if (!b) return;
+    state.draftPayday.day = Number(b.dataset.day);
+    renderPayday();
+  });
+  for (const b of document.querySelectorAll('[data-weekend]')) {
+    b.addEventListener('click', () => { state.draftPayday.weekend = b.dataset.weekend; renderPayday(); });
+  }
+  $('paydayBack').addEventListener('click', () => {
+    if (state.paydayMode === 'first') showWelcome();
+    else if (state.paydayFrom === 'setup') showSetup('edit');
+    else showApp();
+  });
+  $('paydayNext').addEventListener('click', () => {
+    if (state.paydayMode === 'first') { showSetup('first'); return; }
+    state.data.payday = { ...state.draftPayday, u: Date.now() };
+    // The open period now ends the day before the next payday under the new rule.
+    const key = currentKey();
+    if (key && !nextKeyOf(key)) {
+      const m = monthOf(key);
+      m.end = B.periodFrom(startOf(key), state.data.payday).end;
+      m.wait = 0;
+      m.u = Date.now();
+    }
+    persist();
+    toast('Payday saved');
+    if (state.paydayFrom === 'setup') showSetup('edit');
+    else showApp();
+  });
+  $('paydaySet').addEventListener('click', () => showPayday('edit', 'app'));
+  $('paydayChange').addEventListener('click', () => showPayday('edit', 'setup'));
+
+  /* ---------- salary arrived: close the period ---------- */
+
+  function salaryArrived() {
+    const key = currentKey();
+    if (!key) return;
+    if (startOf(key) >= state.today) { toast('This period only started today. Edit it instead.'); return; }
+    state.arrival = state.today;
+    state.carryChoice = 'yes';
+    showWrapUp(key);
+  }
+  document.addEventListener('click', (e) => { if (e.target.closest('[data-salary]')) salaryArrived(); });
+
+  $('waitMore').addEventListener('click', () => {
+    const m = monthOf(currentKey());
+    if (!m) return;
+    m.wait = (m.wait || 0) + 2;
+    m.u = Date.now();
+    persist();
+    render();
+    toast('Spread over 2 more days', () => { m.wait = Math.max(0, m.wait - 2); m.u = Date.now(); persist(); render(); });
+  });
 
   function showWrapUp(key) {
-    state.wrapMonth = key;
+    state.wrapKey = key;
+    const min = B.addDays(startOf(key), 1);
+    $('arrivedInput').min = min;
+    $('arrivedInput').max = state.today;
+    if (!state.arrival || state.arrival < min || state.arrival > state.today) state.arrival = state.today;
+    $('arrivedInput').value = state.arrival;
+    renderWrapUp();
+    showScreen('wrapup');
+  }
+
+  function renderWrapUp() {
+    const key = state.wrapKey;
     const m = monthOf(key);
-    const p = B.monthPlan(key, budgetOf(m), state.data.entries, state.today);
+    const end = B.addDays(state.arrival, -1);
+    const p = planOf(key, [], end);
     const left = p.left;
-    const next = monthOnly(nextKey(key));
-    $('wrapKicker').textContent = monthOnly(key) + ' is over';
+    const label = rangeLabel(startOf(key), end);
+    $('wrapKicker').textContent = label + ' is over';
     $('wrapAmount').textContent = money(Math.abs(left));
     $('wrapAmount').classList.toggle('over', left < 0);
     $('wrapLabel').textContent = left < 0 ? 'over budget' : 'left over';
@@ -130,40 +298,39 @@
     $('wrapStats').innerHTML =
       statRow('Income', money(m.income)) +
       (savedOf(m) ? statRow('To savings' + (m.save.mode === 'pct' ? ' (' + m.save.value + '%)' : ''), '−' + money(savedOf(m))) : '') +
-      (m.carry ? statRow('From ' + monthOnly(B.previousMonthKey(key)), (m.carry > 0 ? '+' : '−') + money(Math.abs(m.carry))) : '') +
+      (m.carry ? statRow('From the period before', (m.carry > 0 ? '+' : '−') + money(Math.abs(m.carry))) : '') +
       statRow('Money in and returned', money(p.moneyIn)) +
       statRow('Spent and lent', money(p.spent)) +
       '<div class="bar' + (left < 0 ? ' over' : '') + '"><span style="width:' + pct.toFixed(0) + '%"></span></div>' +
-      '<div class="muted small">Over the daily limit on ' + overDays + ' of ' + p.daysInMonth + ' days</div>';
+      '<div class="muted small">Over the daily limit on ' + overDays + ' of ' + p.length + ' days</div>';
 
     const hasChoice = Math.abs(left) >= 0.01;
     $('wrapQuestion').parentElement.hidden = !hasChoice;
     $('wrapQuestion').textContent = left < 0 ? 'How to cover the ' + money(-left) + '?' : 'What to do with the ' + money(left) + '?';
-    $('carryYes').textContent = (left < 0 ? 'Take from ' : 'Add to ') + next;
+    $('carryYes').textContent = 'Carry over';
     $('carryNo').textContent = left < 0 ? 'Start fresh' : 'Add to savings';
     state.wrapSaved = savedOf(m);
     state.wrapLeft = left;
-    state.wrapName = monthOnly(key);
-    setCarry('yes');
+    state.wrapName = label;
+    setCarry(state.carryChoice);
 
     const loans = B.openLoans(state.data.entries);
     $('wrapOwed').hidden = !loans.length;
     $('wrapOwed').textContent = '';
     if (loans.length) {
-      const label = document.createElement('div');
-      label.className = 'muted small';
-      label.textContent = 'Still owed to you, moves to ' + next;
+      const lbl = document.createElement('div');
+      lbl.className = 'muted small';
+      lbl.textContent = 'Still owed to you, moves to the new period';
       const names = document.createElement('div');
       names.textContent = loans.map((l) => (l.who || 'Someone') + ' ' + moneyTidy(l.outstanding)).join(' · ');
       const total = document.createElement('div');
       total.className = 'owed-amount';
       total.textContent = moneyTidy(loans.reduce((s, l) => s + l.outstanding, 0));
       const text = document.createElement('div');
-      text.append(label, names);
+      text.append(lbl, names);
       $('wrapOwed').append(text, total);
     }
-    $('wrapNext').textContent = 'Next: set up ' + next;
-    showScreen('wrapup');
+    $('wrapNext').textContent = 'Next: your new salary';
   }
   const statRow = (a, b) => '<div class="stat"><span class="muted">' + esc(a) + '</span><b>' + esc(b) + '</b></div>';
 
@@ -177,47 +344,80 @@
   }
   $('carryYes').addEventListener('click', () => setCarry('yes'));
   $('carryNo').addEventListener('click', () => setCarry('no'));
+  $('arrivedInput').addEventListener('change', () => {
+    const v = $('arrivedInput').value;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(v) && v >= $('arrivedInput').min && v <= state.today) state.arrival = v;
+    renderWrapUp();
+  });
+  $('wrapBack').addEventListener('click', () => { state.pendingClose = null; showApp(); });
   $('wrapNext').addEventListener('click', () => {
-    const key = state.wrapMonth;
+    const key = state.wrapKey;
     const m = monthOf(key);
-    const left = B.monthPlan(key, budgetOf(m), state.data.entries, state.today).left;
-    m.closed = { left: B.round2(left), carry: state.carryChoice === 'yes' ? B.round2(left) : 0, saved: B.round2(savedOf(m) + (state.carryChoice === 'no' && left > 0 ? left : 0)) };
-    m.u = Date.now();
-    persist();
+    const left = B.round2(planOf(key, [], B.addDays(state.arrival, -1)).left);
+    // Saved for real only when the new period starts, so "Back" leaves everything as it was.
+    state.pendingClose = {
+      key,
+      arrival: state.arrival,
+      label: state.wrapName,
+      left,
+      carry: state.carryChoice === 'yes' ? left : 0,
+      saved: B.round2(savedOf(m) + (state.carryChoice === 'no' && left > 0 ? left : 0)),
+    };
     showSetup('new');
   });
 
-  /* ---------- month setup ---------- */
+  /* ---------- salary and savings: first start, a new period, or "Edit period" ---------- */
 
-  function carryInto(key) {
-    const m = monthOf(key);
-    if (m && m.carry !== undefined) return { amount: m.carry || 0, from: latestMonthBefore(key) };
-    const prev = latestMonthBefore(key);
-    const closed = prev && monthOf(prev).closed;
-    return { amount: closed ? closed.carry || 0 : 0, from: prev };
+  function carryInto() {
+    if (state.setupMode === 'edit') {
+      const key = currentKey();
+      const m = monthOf(key);
+      const prev = prevKeyOf(key);
+      return { amount: (m && m.carry) || 0, label: prev ? rangeLabel(startOf(prev), B.addDays(startOf(key), -1)) : 'last period' };
+    }
+    if (state.setupMode === 'new' && state.pendingClose) return { amount: state.pendingClose.carry || 0, label: state.pendingClose.label };
+    return { amount: 0, label: '' };
   }
 
   function showSetup(mode) {
     state.setupMode = mode;
     const key = currentKey();
-    const current = monthOf(key);
-    const prev = latestMonthBefore(key);
-    const base = current || (prev && monthOf(prev)) || {};
-    $('setupKicker').textContent = mode === 'edit' ? 'Edit month' : 'New month';
-    $('setupTitle').textContent = monthName(key);
-    $('setupSubmit').textContent = mode === 'edit' ? 'Save' : 'Start ' + monthOnly(key);
-    $('setupCancel').hidden = mode !== 'edit';
-    $('joinCard').hidden = mode === 'edit' || syncOn();
+    const per = mode === 'first' ? B.periodContaining(state.today, state.draftPayday)
+      : mode === 'new' ? B.periodFrom(state.pendingClose.arrival, payRule())
+      : { start: startOf(key), end: endOf(key) };
+    state.setupPeriod = per;
+    const prev = mode === 'new' ? state.pendingClose.key : null;
+    const base = (mode === 'edit' && monthOf(key)) || (prev && monthOf(prev)) || {};
+    const span = rangeLabel(per.start, per.end, true);
+    $('setupSteps').hidden = mode !== 'first';
+    $('setupKicker').hidden = mode === 'first';
+    $('setupKicker').textContent = mode === 'edit' ? 'Edit period' : 'New pay period';
+    $('setupTitle').textContent = mode === 'first' ? 'How much is your salary?' : span;
+    $('setupLead').textContent = mode === 'first' ? 'Net, after tax.'
+      : mode === 'new' ? 'Salary arrived ' + (per.start === state.today ? 'today' : 'on ' + shortDate(per.start)) + ' · next one expected around ' + shortDate(B.addDays(per.end, 1)) + '.'
+      : 'Your net salary for this period.';
+    $('setupSubmit').textContent = mode === 'edit' ? 'Save' : mode === 'new' ? 'Start new period' : 'Start';
+    $('setupCancel').hidden = mode === 'first';
+    $('setupCancel').textContent = mode === 'new' ? 'Back' : 'Cancel';
     $('incomeInput').value = base.income ? base.income.toFixed(2) : '';
     $('currencyInput').value = base.currency || 'EUR';
     setSaveMode((base.save && base.save.mode) || 'pct');
     $('saveInput').value = base.save && base.save.value > 0 ? String(base.save.value) : '';
-    $('incomeHint').hidden = !(mode === 'new' && prev && !current);
-    if (prev) $('incomeHint').textContent = 'Same as ' + monthOnly(prev) + ' · update it when your salary arrives';
+    $('incomeHint').hidden = !(mode === 'new' && base.income);
+    $('incomeHint').textContent = 'Same as last time · change it if it differs';
+    $('paydayRow').hidden = mode !== 'edit';
+    $('paydayText').textContent = state.data.payday ? ruleText(state.data.payday) : 'Not set yet';
+    $('periodLine').hidden = mode === 'edit';
+    $('periodLineLabel').textContent = mode === 'first' ? 'Your current period' : 'This period';
+    const n = B.daysBetween(per.start, per.end) + 1;
+    $('periodLineText').textContent = rangeLabel(per.start, per.end) + ' · ' + n + ' days';
+    $('setupNote').hidden = !(mode === 'first' && per.start < state.today);
+    $('setupNote').textContent = 'Spent something since ' + shortDate(per.start) + '? Add it on the calendar after you start.';
     $('setupError').textContent = '';
     showScreen('setup');
     renderPreview();
   }
+  $('setupBack').addEventListener('click', () => showPayday('first'));
 
   // Size a field to exactly fit what's in it (or its grey hint), so the unit sits right beside it.
   const measure = document.createElement('canvas').getContext('2d');
@@ -243,9 +443,10 @@
   }
 
   function renderPreview() {
-    const key = currentKey();
-    const N = B.daysInMonth(key);
-    const carry = carryInto(key);
+    const per = state.setupPeriod;
+    if (!per) return;
+    const N = B.daysBetween(per.start, per.end) + 1;
+    const carry = carryInto();
     const income = parseAmount($('incomeInput').value);
     const cur = $('currencyInput').value;
     fitToText($('saveInput'));
@@ -255,7 +456,7 @@
 
     try { $('saveBefore').textContent = (0).toLocaleString('en-IE', { style: 'currency', currency: cur }).replace(/[\d.,\s]/g, '') || cur; } catch (e) { $('saveBefore').textContent = cur; }
     $('saveEq').textContent = !(income > 0) || !save.value ? ''
-      : save.mode === 'pct' ? '= ' + money(saved, 2, cur) + ' a month'
+      : save.mode === 'pct' ? '= ' + money(saved, 2, cur)
       : '= ' + Math.round((saved / income) * 100) + '% of your income';
     $('previewSplit').hidden = !(saved > 0);
     if (saved > 0) {
@@ -265,15 +466,20 @@
 
     $('carryRow').hidden = !carry.amount;
     if (carry.amount) {
-      $('carryRow').innerHTML = '<span class="muted">' + esc(carry.amount > 0 ? 'Left over from ' : 'Taken from ') + esc(carry.from ? monthOnly(carry.from) : 'last month') +
+      $('carryRow').innerHTML = '<span class="muted">' + esc(carry.amount > 0 ? 'Left over from ' : 'Taken from ') + esc(carry.label || 'last period') +
         '</span><b>' + esc((carry.amount > 0 ? '+' : '−') + money(Math.abs(carry.amount), 2, cur)) + '</b>';
     }
     const text = money(daily, 2, cur);
     $('previewDaily').textContent = text;
-    const lead = (B.parseYmd(key + '-01').getDay() + 6) % 7;
+    const lead = (B.parseYmd(per.start).getDay() + 6) % 7;
     const dows = ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d) => '<span class="dow">' + d + '</span>').join('');
     let cells = '<span class="blank"></span>'.repeat(lead);
-    for (let d = 1; d <= N; d++) cells += '<span class="pday"><b>' + d + '</b><em>' + esc(text) + '</em></span>';
+    for (let i = 0; i < N; i++) {
+      const date = B.addDays(per.start, i);
+      const d = Number(date.slice(8, 10));
+      const mon = d === 1 && i > 0 ? '<i>' + esc(monthShort(date.slice(0, 7))) + '</i>&nbsp;' : '';
+      cells += '<span class="pday' + (date === state.today ? ' now' : '') + '"><b>' + mon + d + '</b><em>' + esc(text) + '</em></span>';
+    }
     $('previewGrid').innerHTML = dows + cells;
   }
 
@@ -298,24 +504,46 @@
     });
   }
   $('currencyInput').addEventListener('change', renderPreview);
-  $('setupCancel').addEventListener('click', showApp);
+  $('setupCancel').addEventListener('click', () => {
+    if (state.setupMode === 'new') showWrapUp(state.pendingClose.key);
+    else showApp();
+  });
 
   $('setupForm').addEventListener('submit', (e) => {
     e.preventDefault();
     const income = parseAmount($('incomeInput').value);
     if (!(income > 0)) {
-      $('setupError').textContent = 'Enter your net income for the month.';
+      $('setupError').textContent = 'Enter your net salary.';
       $('incomeInput').focus();
       return;
     }
     const save = draftSave();
     if (save.mode === 'pct' && save.value > 100) { $('setupError').textContent = 'Savings can be at most 100% of your income.'; $('saveInput').focus(); return; }
     if (save.mode === 'amt' && save.value > income) { $('setupError').textContent = 'Savings can’t be more than your income.'; $('saveInput').focus(); return; }
-    const key = currentKey();
-    const existing = monthOf(key) || {};
-    state.data.months[key] = { ...existing, income, save, currency: $('currencyInput').value, carry: carryInto(key).amount, u: Date.now() };
+    const now = Date.now();
+    const cur = $('currencyInput').value;
+    const per = state.setupPeriod;
+    let key;
+    if (state.setupMode === 'edit') {
+      key = currentKey();
+      state.data.months[key] = { ...monthOf(key), income, save, currency: cur, u: now };
+    } else {
+      if (state.setupMode === 'first') state.data.payday = { ...state.draftPayday, u: now };
+      let carry = 0;
+      if (state.setupMode === 'new') {
+        const pc = state.pendingClose;
+        const old = monthOf(pc.key);
+        old.closed = { left: pc.left, carry: pc.carry, saved: pc.saved, arrival: pc.arrival };
+        old.u = now;
+        carry = pc.carry;
+        state.pendingClose = null;
+      }
+      key = per.start;
+      state.data.months[key] = { start: per.start, end: per.end, income, save, currency: cur, carry, u: now };
+    }
     persist();
     state.view = key;
+    state.selected = null;
     showApp();
     syncAll(false);
   });
@@ -360,15 +588,17 @@
   }
 
   function pickDefaultDay() {
-    if (state.selected && state.selected.slice(0, 7) === state.view) return;
-    state.selected = isPast() ? state.view + '-' + String(B.daysInMonth(state.view)).padStart(2, '0') : state.today;
+    const s = startOf(state.view);
+    const e = endOf(state.view);
+    if (state.selected && state.selected >= s && state.selected <= e) return;
+    state.selected = isPast() ? e : state.today;
   }
 
   $('editMonthBtn').addEventListener('click', () => showSetup('edit'));
   $('prevMonth').addEventListener('click', () => goMonth(-1));
   $('nextMonth').addEventListener('click', () => goMonth(1));
   function goMonth(step) {
-    const keys = setupKeys().filter((k) => k <= currentKey());
+    const keys = setupKeys().filter((k) => startOf(k) <= state.today);
     const i = keys.indexOf(state.view);
     const target = keys[i + step];
     if (!target) return;
@@ -388,15 +618,15 @@
     document.body.classList.toggle('has-loans', loans.length > 0);
     document.body.classList.toggle('has-review', inbox.length > 0 && !past);
 
-    $('monthTitle').textContent = monthName(state.view);
-    const keys = setupKeys().filter((k) => k <= currentKey());
+    $('monthTitle').textContent = periodLabel(state.view, true);
+    const keys = setupKeys().filter((k) => startOf(k) <= state.today);
     const i = keys.indexOf(state.view);
     $('prevMonth').hidden = i <= 0;
     $('nextMonth').hidden = i < 0 || i >= keys.length - 1;
-    if (i > 0) $('prevMonth').textContent = '‹ ' + monthShort(keys[i - 1]);
-    if (i >= 0 && i < keys.length - 1) $('nextMonth').textContent = monthShort(keys[i + 1]) + ' ›';
+    if (i > 0) $('prevMonth').textContent = '‹ ' + navLabel(keys[i - 1]);
+    if (i >= 0 && i < keys.length - 1) $('nextMonth').textContent = navLabel(keys[i + 1]) + ' ›';
     $('monthLeft').innerHTML = past
-      ? 'Month closed'
+      ? 'Period closed'
       : '<span class="d-only">Left <b>' + esc(money(p.left, 0)) + '</b> for </span>' +
         p.daysLeft + (p.daysLeft === 1 ? ' day' : ' days') + '<span class="m-only"> left</span>';
 
@@ -407,6 +637,17 @@
       $('splitChips').innerHTML = '<span class="chip gold">' + esc(moneyTidy(saved)) + ' to savings</span>' +
         '<span class="chip">' + esc(moneyTidy(m.income - saved)) + ' to spend</span>';
     }
+
+    const late = !past && isLate(state.view);
+    $('lateCard').hidden = !late;
+    if (late) {
+      const expected = B.addDays(plannedEnd(state.view), 1);
+      $('lateText').textContent = 'It was expected ' + (expected === state.today ? 'today' : 'on ' + dayDate(expected)) + '. Until it arrives, the ' +
+        money(Math.max(p.left, 0)) + ' left is spread over ' + p.daysLeft + (p.daysLeft === 1 ? ' day' : ' days') + '.';
+    }
+    $('paydayCard').hidden = past || !!state.data.payday;
+    $('salaryLink').hidden = past || late || startOf(state.view) >= state.today;
+    $('salaryLink').textContent = state.today < B.addDays(plannedEnd(state.view), 1) ? 'Salary arrived early' : 'Salary arrived';
 
     renderCalendar(p);
     renderToday(p);
@@ -422,7 +663,7 @@
   }
 
   function renderCalendar(p) {
-    const lead = (B.parseYmd(state.view + '-01').getDay() + 6) % 7;
+    const lead = (B.parseYmd(startOf(state.view)).getDay() + 6) % 7;
     const cells = new Array(lead).fill(null).concat(p.days);
     while (cells.length % 7) cells.push(null);
 
@@ -449,7 +690,7 @@
       : ': limit ' + money(Math.max(c.allow, 0)));
     return '<button type="button" class="' + cls.join(' ') + '" data-date="' + c.date + '" aria-label="' + esc(label) + '"' +
       (c.date === state.selected ? ' aria-current="date"' : '') + '>' +
-      '<span class="n">' + c.day + '</span>' +
+      '<span class="n">' + (c.day === 1 && c.index > 1 ? '<i>' + esc(monthShort(c.date.slice(0, 7))) + '</i> ' : '') + c.day + '</span>' +
       '<span class="tag">' + esc(tag) + '</span>' +
       '<span class="dot"></span>' +
       '<span class="vbar"><span style="height:' + pct.toFixed(0) + '%"></span></span>' +
@@ -470,7 +711,7 @@
     const card = $('todayCard');
     card.classList.remove('over');
     if (isPast()) {
-      $('todayLabel').textContent = 'Left at the end of the month';
+      $('todayLabel').textContent = 'Left at the end';
       $('todayAmount').textContent = (p.left < 0 ? '−' : '') + money(Math.abs(p.left));
       $('todaySub').textContent = 'of ' + money(budgetOf(monthOf(state.view)) + p.moneyIn);
       card.classList.toggle('over', p.left < 0);
@@ -481,7 +722,7 @@
     if (!t) return;
     if (t.allow <= 0) {
       $('todayAmount').textContent = money(0);
-      $('todaySub').textContent = 'Month budget used up: ' + money(-p.left) + ' over';
+      $('todaySub').textContent = 'Budget used up: ' + money(-p.left) + ' over';
       card.classList.add('over');
     } else if (t.left >= 0) {
       $('todayAmount').textContent = money(t.left);
@@ -609,10 +850,10 @@
   }
 
   function resetEntryForm() {
-    const key = currentKey();
-    $('dateInput').min = key + '-01';
+    const from = currentKey() ? startOf(currentKey()) : state.today;
+    $('dateInput').min = from;
     $('dateInput').max = state.today;
-    $('dateInput').value = state.selected && state.selected.slice(0, 7) === key && state.selected <= state.today ? state.selected : state.today;
+    $('dateInput').value = state.selected && state.selected >= from && state.selected <= state.today ? state.selected : state.today;
     $('amountInput').value = '';
     $('noteInput').value = '';
     setType(state.entryType);
@@ -642,7 +883,7 @@
   }
 
   function validDate(d) {
-    return /^\d{4}-\d{2}-\d{2}$/.test(d) && d.slice(0, 7) === currentKey() && d <= state.today;
+    return /^\d{4}-\d{2}-\d{2}$/.test(d) && !!currentKey() && d >= startOf(currentKey()) && d <= state.today;
   }
 
   $('entryForm').addEventListener('click', (e) => {
@@ -657,7 +898,7 @@
     const err = $('entryError');
     if (!(e.amount > 0)) { err.textContent = 'Enter an amount above zero.'; $('amountInput').focus(); return; }
     if (e.type === 'loan' && !e.who) { err.textContent = 'Who did you lend it to?'; $('noteInput').focus(); return; }
-    if (!validDate(e.date)) { err.textContent = 'Pick a day in ' + monthOnly(currentKey()) + ', up to today.'; $('dateInput').focus(); return; }
+    if (!validDate(e.date)) { err.textContent = 'Pick a day from ' + shortDate(startOf(currentKey())) + ' up to today.'; $('dateInput').focus(); return; }
     err.textContent = '';
     state.data.entries.push(e);
     persist();
@@ -888,8 +1129,9 @@
     setData: (d) => { state.data = d; Store.save(d); },
     onChange: (st) => {
       if (st.wrongPassphrase) Store.setLocal(PASS_KEY, '');
-      // Another device may have set up this month already.
-      if ((!$('setup').hidden || !$('wrapup').hidden) && !state.joining) { if (monthOf(currentKey())) { state.view = currentKey(); showApp(); } }
+      // Another device may have set up a period already.
+      const starting = !$('welcome').hidden || (!$('payday').hidden && state.paydayMode === 'first') || (!$('setup').hidden && state.setupMode === 'first');
+      if (starting && !state.joining) { if (currentKey()) chooseScreen(); }
       else if (!$('app').hidden && !st.syncing) render();
       renderRevolutLink();
       if (!$('revolutScreen').hidden) renderSettings();
@@ -913,7 +1155,7 @@
     state.lastSyncTry = Date.now();
     renderRevolutLink();
     try {
-      const res = await api('/sync', 'POST', { since: r.start || currentKey() + '-01', force: !!force });
+      const res = await api('/sync', 'POST', { since: r.start || startOf(currentKey()), force: !!force });
       r.status = res.status;
       r.localError = null;
       const n = R.ingest(state.data, res.transactions || [], { start: r.start, today: state.today, currency: monthOf(currentKey()).currency });
@@ -953,7 +1195,7 @@
     const r = rev();
     $('revUrl').value = r.url || '';
     $('revCode').value = Store.getSecret();
-    $('revStart').value = r.start || currentKey() + '-01';
+    $('revStart').value = r.start || (currentKey() ? startOf(currentKey()) : state.today);
     $('revStart').max = state.today;
     $('syncPass').value = '';
     for (const id of ['cfError', 'syncError', 'backupError']) $(id).textContent = '';
@@ -1078,7 +1320,7 @@
     } else if (state.joining) {
       state.joining = false;
       const ready = chooseScreen();
-      toast(ready ? 'Synced from your other device' : st.devices > 1 ? 'Sync on · set up this month to start' : 'Sync on · no other device has synced yet');
+      toast(ready ? 'Synced from your other device' : st.devices > 1 ? 'Sync on · set up your salary to start' : 'Sync on · no other device has synced yet');
       return;
     } else {
       toast(st && st.devices > 1 ? 'Sync on · merged with your other devices' : 'Sync on');
@@ -1188,18 +1430,21 @@
 
   /* ---------- start, and keep "today" current ---------- */
 
-  // Pick the right screen for today's data. Returns true when the month is ready to use.
+  // Pick the right screen for today's data. Returns true when a period is ready to use.
   function chooseScreen() {
     const key = currentKey();
-    if (monthOf(key)) {
-      state.view = key;
-      showApp();
-      return true;
+    if (!key) { showWelcome(); return false; }
+    const m = monthOf(key);
+    // Closed on an older version of the app before the next month was set up.
+    if (m.closed && !nextKeyOf(key)) {
+      const arrival = m.closed.arrival || (state.today > startOf(key) ? state.today : B.addDays(startOf(key), 1));
+      state.pendingClose = { key, arrival, label: rangeLabel(startOf(key), B.addDays(arrival, -1)), left: m.closed.left, carry: m.closed.carry, saved: m.closed.saved };
+      showSetup('new');
+      return false;
     }
-    const prev = latestMonthBefore(key);
-    if (prev && !monthOf(prev).closed) showWrapUp(prev);
-    else showSetup('new');
-    return false;
+    state.view = key;
+    showApp();
+    return true;
   }
 
   function start() {
@@ -1216,9 +1461,10 @@
     const wasToday = state.selected === state.today;
     const wasCurrent = state.view === currentKey();
     state.today = now;
-    if (!monthOf(currentKey())) { start(); return; }
+    if (!currentKey()) { start(); return; }
     if (wasToday) state.selected = now;
     if (wasCurrent) state.view = currentKey();
+    pickDefaultDay();
     if (!$('app').hidden) { $('dateInput').max = now; render(); }
   }, 60 * 1000);
 

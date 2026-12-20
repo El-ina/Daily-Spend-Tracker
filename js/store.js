@@ -1,6 +1,10 @@
 /*
  * Daily spend: saving data in this browser (localStorage).
- * Shape: { version: 1, months: { "2026-12": { income, currency, carry?, closed? } }, entries: [...], revolut?: {...} }
+ * Shape: { version: 1, payday?: { day, weekend, u },
+ *          months: { <period key>: { start?, end?, wait?, income, currency, save?, carry?, closed? } },
+ *          entries: [...], revolut?: {...} }
+ * Period keys are "YYYY-MM" for calendar months made by older versions, and the
+ * start date "YYYY-MM-DD" for pay periods.
  * The Revolut access code is kept under its own key so it never ends up in a backup file.
  */
 (function (root) {

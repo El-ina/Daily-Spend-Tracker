@@ -108,3 +108,12 @@ test('two devices end up the same, and a wrong passphrase is refused', async () 
   assert.equal(stranger.data.entries.length, 0);
   assert.equal(cloud.slots.tablet001, undefined); // nothing saved over
 });
+
+test('the most recently changed payday wins when merging', () => {
+  const a = { version: 1, months: {}, entries: [], payday: { day: 1, weekend: 'after', u: 10 } };
+  const b = { version: 1, months: {}, entries: [], payday: { day: 4, weekend: 'same', u: 20 } };
+  assert.equal(S.merge(a, b).payday.day, 4);
+  assert.equal(S.merge(b, a).payday.day, 4);
+  assert.equal(S.merge({ version: 1, months: {}, entries: [] }, a).payday.day, 1);
+  assert.equal(S.shared(a).payday.day, 1);
+});

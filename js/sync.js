@@ -66,6 +66,7 @@
     return {
       version: 1,
       months: data.months || {},
+      payday: data.payday || null,
       entries: data.entries || [],
       deleted: data.deleted || {},
       revolut: { seen: r.seen || {}, rules: r.rules || {} },
@@ -103,6 +104,11 @@
       if (!months[k] || (m.u || 0) > (months[k].u || 0)) months[k] = m;
     }
 
+    // Payday: the most recently changed rule wins.
+    const lp = local.payday || null;
+    const rp = remote.payday || null;
+    const payday = !lp ? rp : !rp ? lp : (rp.u || 0) > (lp.u || 0) ? rp : lp;
+
     const lr = local.revolut || {};
     const rr = remote.revolut || {};
     const revolut = {
@@ -114,7 +120,9 @@
     const linked = new Set(entries.filter((e) => e.rid).map((e) => e.rid));
     if (revolut.inbox) revolut.inbox = revolut.inbox.filter((t) => !revolut.seen[t.id] && !linked.has(t.id));
 
-    return { ...local, version: 1, months, entries, deleted, revolut };
+    const merged = { ...local, version: 1, months, entries, deleted, revolut };
+    if (payday) merged.payday = payday;
+    return merged;
   }
 
   /* ---------- talking to the cloud function ---------- */

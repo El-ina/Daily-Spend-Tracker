@@ -1,9 +1,9 @@
 # Daily spend
 
-A small web app that turns your monthly net income into a daily spending limit.
+A small web app that turns your net salary into a daily spending limit.
 
-- **One month at a time.** At the start of each month you enter your net income, and it is spread evenly over the days of the month.
-- **Limits update as you go.** Every expense you log updates the limit for the rest of the month. Spend more today and every later day gets a little less. Spend less and they get more.
+- **Payday to payday.** You pick the day your salary usually arrives (and what happens when it falls on a weekend). Each salary is spread evenly over the days until the next one, even when that crosses into the next month.
+- **Limits update as you go.** Every expense you log updates the limit for the rest of the period. Spend more today and every later day gets a little less. Spend less and they get more.
 - **Money in.** Gifts, refunds or any other extra money are added to the budget and spread over the days left.
 - **Lent.** Money you lend counts as spent now, and the app keeps track of who owes you.
 - **Money returned.** Enter the amount you got back and tick which loans it pays off (the oldest are ticked for you). If it's more than they owe, the extra joins your budget.
@@ -12,7 +12,7 @@ A small web app that turns your monthly net income into a daily spending limit.
   - it links payments you already logged by hand instead of adding them twice;
   - it recognises when someone who owes you pays you back.
 - **Sync between your devices (optional).** Turn it on with a passphrase and every device shows the same data. Everything is encrypted on the device before it is uploaded, so the server only ever stores unreadable data.
-- **Month change.** When a month ends you see how it went and choose what to do with what's left, or how to cover an overspend. You can look back at earlier months.
+- **Salary arrived.** Tap it the day your salary lands, early or late. You see how the period went and choose what to do with what's left, or how to cover an overspend. If it's late, the period stretches 2 days at a time until it arrives. You can look back at earlier periods.
 
 The layout works on phones and on desktop.
 
@@ -35,7 +35,7 @@ With device sync on, each device encrypts its copy with your passphrase (PBKDF2 
 On every sync a device downloads all slots, decrypts them and merges them: newer changes win and deletions carry over.
 The passphrase never leaves your devices.
 
-Without sync, use **Edit month → Export data / Import data** to move data between devices.
+Without sync, use **Sync & Revolut → Export data / Import data** to move data between devices.
 
 The access code and sync passphrase are stored only on each device and never go into a backup file.
 

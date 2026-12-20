@@ -96,3 +96,48 @@ test('entries from other months are ignored', () => {
   const p = B.monthPlan('2026-12', 2000, [entry('expense', '2026-11-30', 500)], '2026-12-01');
   assert.equal(p.today.allow.toFixed(2), '64.52');
 });
+
+/* ---------- paydays and pay periods ---------- */
+
+test('payday on a weekend moves to the Monday after, the Friday before, or stays', () => {
+  // 1 Jan 2028 is a Saturday.
+  assert.equal(B.paydayIn(2028, 1, { day: 1, weekend: 'after' }), '2028-01-03');
+  assert.equal(B.paydayIn(2028, 1, { day: 1, weekend: 'before' }), '2027-12-31');
+  assert.equal(B.paydayIn(2028, 1, { day: 1, weekend: 'same' }), '2028-01-01');
+  // A weekday stays put; day 31 in February is its last day.
+  assert.equal(B.paydayIn(2027, 1, { day: 1, weekend: 'after' }), '2027-01-01');
+  assert.equal(B.paydayIn(2027, 2, { day: 31, weekend: 'same' }), '2027-02-28');
+});
+
+test('a period runs from payday to the day before the next one, across months', () => {
+  const p = B.periodFrom('2026-12-04', { day: 4, weekend: 'same' });
+  assert.equal(p.end, '2027-01-03');
+  assert.equal(p.nextPayday, '2027-01-04');
+});
+
+test('a late or early salary does not shift the next expected payday', () => {
+  const rule = { day: 1, weekend: 'after' };
+  assert.equal(B.periodFrom('2027-01-05', rule).end, '2027-01-31');   // 4 days late
+  assert.equal(B.periodFrom('2026-12-29', rule).end, '2027-01-31');   // 3 days early, for January
+});
+
+test('the period containing today starts at the latest payday', () => {
+  const rule = { day: 25, weekend: 'same' };
+  const p = B.periodContaining('2026-12-20', rule);
+  assert.equal(p.start, '2026-11-25');
+  assert.equal(p.end, '2026-12-24');
+  assert.equal(B.periodContaining('2026-12-25', rule).start, '2026-12-25');
+});
+
+test('the plan spans both months and counts every day once', () => {
+  const p = B.periodPlan('2026-12-04', '2027-01-03', 1800, [
+    entry('expense', '2026-12-31', 100),
+    entry('expense', '2027-01-02', 50),
+    entry('expense', '2027-01-04', 999), // next period
+  ], '2027-01-03');
+  assert.equal(p.length, 31);
+  assert.equal(p.days[p.days.length - 1].date, '2027-01-03');
+  assert.equal(p.spent, 150);
+  assert.equal(p.left, 1650);
+  assert.equal(p.daysLeft, 1);
+});
