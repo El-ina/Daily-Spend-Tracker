@@ -9,6 +9,23 @@ It takes about 20 minutes, once. You need:
 
 Do the parts in this order, because each one needs something from the one before.
 
+## Keep it private
+
+This repository is public. Your bank key, access code and spending data must never end up in it.
+
+- **The `.pem` key file is the key to your bank data.** Don't save it in the `daily-spend` folder. After pasting it into Cloudflare (Part 3), delete the downloaded file and empty the Trash.
+- **Secrets only go into Cloudflare's *Secrets*.** Never put them in code, in `wrangler.toml`, in a commit, an issue or a chat message.
+- **Backup files are personal.** "Export data" saves every entry, including names of people and places. Keep backups outside the repository folder and don't share them.
+- **Turn on two-factor login** for Cloudflare, Enable Banking and GitHub. Your Cloudflare account holds the key and your recent transactions.
+- **Don't share screenshots** of Cloudflare's *Variables and Secrets* page, of the Enable Banking application page, or of the access code.
+- **Use a new access code** made for this app only (Part 3), not a password you use anywhere else.
+
+The repository's `.gitignore` already stops git from picking up `.pem` files, backup files and local secret files, as an extra safety net. Still check `git status` before committing.
+
+If a secret ever leaks:
+- **The access code:** make a new one in Cloudflare and enter it in the app on each device.
+- **The `.pem` key:** delete the application in the Enable Banking Control Panel, register a new one, and update `EB_APP_ID` and `EB_PRIVATE_KEY`.
+
 ---
 
 ## Part 1 · Create the cloud function (Cloudflare)
@@ -45,7 +62,7 @@ Do the parts in this order, because each one needs something from the one before
      `https://daily-spend-revolut.<your-name>.workers.dev/callback`
    - **Privacy policy / Terms of service URLs:** you can use the app's address,
      `https://el-ina.github.io/Daily-Spend-Tracker/` (they are not checked for personal use)
-   - Let it **generate the private key in your browser**. A `.pem` file downloads. Keep it safe: it's the key to your bank data.
+   - Let it **generate the private key in your browser**. A `.pem` file downloads. Keep it out of the repository folder (see *Keep it private* above).
 3. Note the **application ID** shown for the new application.
 4. The application starts as *Inactive*. Click **Activate by linking accounts**, choose **Revolut**, and approve in the Revolut app.
    This is Enable Banking's free personal mode: it can only read accounts you've linked here yourself.
@@ -61,7 +78,7 @@ In Cloudflare, open your worker → **Settings → Variables and Secrets** and a
 | `APP_URL` | Text | `https://el-ina.github.io/Daily-Spend-Tracker/` |
 | `COUNTRY` | Text | `BG` (the country of your Revolut account) |
 | `EB_APP_ID` | Secret | the application ID from Part 2 |
-| `EB_PRIVATE_KEY` | Secret | open the `.pem` file in a text editor and paste **everything**, including the `-----BEGIN` and `-----END` lines |
+| `EB_PRIVATE_KEY` | Secret | open the `.pem` file in a text editor and paste **everything**, including the `-----BEGIN` and `-----END` lines. Then delete the file. |
 | `ACCESS_CODE` | Secret | a long random code you make up (see below) |
 
 To make a good access code, open **Terminal** on your Mac and run:

@@ -38,6 +38,8 @@ Only entries typed by hand are per device.
 
 The Revolut access code is stored on its own and never goes into a backup file.
 
+Before connecting Revolut, read **[Keep it private](SETUP.md#keep-it-private)** in SETUP.md. This repository is public, so the bank key, access code and backup files must never be committed.
+
 ## Project layout
 
 ```

@@ -1,2 +1,11 @@
 .DS_Store
 node_modules/
+
+# Never commit secrets or personal data
+*.pem
+*.key
+.dev.vars
+.env
+.env.*
+.wrangler/
+daily-spend-backup-*.json
