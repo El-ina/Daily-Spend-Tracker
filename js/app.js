@@ -1,44 +1,63 @@
 /*
  * Daily spend: the interface.
- * Reads and writes data through Store, does the maths through Budget.
+ * Reads and writes data through Store, does the maths through Budget,
+ * and turns Revolut payments into entries through Revolut.
  */
 (function () {
   'use strict';
 
   const B = window.Budget;
+  const R = window.Revolut;
   const $ = (id) => document.getElementById(id);
   const desktop = window.matchMedia('(min-width: 900px)');
 
   const state = {
     data: Store.load(),
     today: B.ymd(new Date()),
-    selected: null,      // the day shown in the list and opened in the calendar
+    view: null,             // the month on screen (YYYY-MM)
+    selected: null,         // the day shown in the list and opened in the calendar
     entryType: 'expense',
-    returnTouched: false, // has the person ticked loans by hand?
+    returnTouched: false,   // has the person ticked loans by hand?
     chosenLoans: new Set(),
     setupMode: 'new',
+    wrapMonth: null,
+    carryChoice: 'yes',
+    reviewChoices: {},      // group key → chosen option
+    syncing: false,
+    lastSyncTry: 0,
   };
-  const monthKey = () => state.today.slice(0, 7);
-  const month = () => state.data.months[monthKey()];
+  const currentKey = () => state.today.slice(0, 7);
+  const monthOf = (key) => state.data.months[key];
+  const budgetOf = (m) => m.income + (m.carry || 0);
+  const isPast = () => state.view !== currentKey();
+  const rev = () => R.revolutState(state.data);
 
   /* ---------- formatting ---------- */
 
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  function currency() {
-    return (month() && month().currency) || latestMonth().currency || 'EUR';
+  function setupKeys() {
+    return Object.keys(state.data.months).filter((k) => state.data.months[k] && state.data.months[k].income > 0).sort();
   }
-  function money(n, digits = 2) {
+  function latestMonthBefore(key) {
+    const keys = setupKeys().filter((k) => k < key);
+    return keys.length ? keys[keys.length - 1] : null;
+  }
+  function currency() {
+    const m = monthOf(state.view || currentKey()) || monthOf(currentKey()) || monthOf(latestMonthBefore(currentKey()) || '');
+    return (m && m.currency) || 'EUR';
+  }
+  function money(n, digits = 2, cur = currency()) {
     try {
       return new Intl.NumberFormat('en-IE', {
-        style: 'currency', currency: currency(),
-        minimumFractionDigits: digits, maximumFractionDigits: digits,
+        style: 'currency', currency: cur, minimumFractionDigits: digits, maximumFractionDigits: digits,
       }).format(n);
     } catch (e) {
-      return n.toFixed(digits) + ' ' + currency();
+      return n.toFixed(digits) + ' ' + cur;
     }
   }
   const moneyShort = (n) => money(Math.round(n), 0);
+  const moneyTidy = (n) => money(n, Math.abs(n % 1) > 0.004 ? 2 : 0);
 
   function parseAmount(text) {
     const cleaned = String(text).replace(/[^\d.,-]/g, '').replace(/,(?=\d{3}(\D|$))/g, '').replace(',', '.');
@@ -46,56 +65,149 @@
     return Number.isFinite(n) ? B.round2(n) : NaN;
   }
 
-  function monthName(key) {
+  function monthName(key, opts = { month: 'long', year: 'numeric' }) {
     const [y, m] = key.split('-').map(Number);
-    return new Date(y, m - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+    return new Date(y, m - 1, 1).toLocaleDateString('en-GB', opts);
   }
+  const monthOnly = (key) => monthName(key, { month: 'long' });
+  const monthShort = (key) => monthName(key, { month: 'short' });
   const shortDate = (s) => B.parseYmd(s).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
   const longDate = (s) => B.parseYmd(s).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
-
-  function latestMonth() {
-    const keys = Object.keys(state.data.months).filter((k) => k <= monthKey()).sort();
-    return keys.length ? state.data.months[keys[keys.length - 1]] : {};
+  function timeOf(iso) {
+    if (!iso) return '–';
+    const d = new Date(iso);
+    const t = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    return B.ymd(d) === state.today ? t : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ', ' + t;
+  }
+  function nextKey(key) {
+    const [y, m] = key.split('-').map(Number);
+    return B.ymd(new Date(y, m, 1)).slice(0, 7);
   }
 
   function persist() {
     if (!Store.save(state.data)) toast('This browser is not saving data. Export a backup before closing.');
   }
 
-  function plan(extraEntries = []) {
-    return B.monthPlan(monthKey(), month().income, state.data.entries.concat(extraEntries), state.today);
+  function plan(extraEntries = [], key = state.view) {
+    return B.monthPlan(key, budgetOf(monthOf(key)), state.data.entries.concat(extraEntries), state.today);
   }
 
-  /* ---------- setup ---------- */
+  function showScreen(id) {
+    for (const s of ['wrapup', 'setup', 'revolutScreen', 'app']) $(s).hidden = s !== id;
+    window.scrollTo(0, 0);
+  }
+
+  /* ---------- end of a month ---------- */
+
+  function showWrapUp(key) {
+    state.wrapMonth = key;
+    const m = monthOf(key);
+    const p = B.monthPlan(key, budgetOf(m), state.data.entries, state.today);
+    const left = p.left;
+    const next = monthOnly(nextKey(key));
+    $('wrapKicker').textContent = monthOnly(key) + ' is over';
+    $('wrapAmount').textContent = money(Math.abs(left));
+    $('wrapAmount').classList.toggle('over', left < 0);
+    $('wrapLabel').textContent = left < 0 ? 'over budget' : 'left over';
+
+    const overDays = p.days.filter((d) => d.over).length;
+    const available = budgetOf(m) + p.moneyIn;
+    const pct = available > 0 ? Math.min(100, (p.spent / available) * 100) : 100;
+    $('wrapStats').innerHTML =
+      statRow('Income', money(m.income)) +
+      (m.carry ? statRow('From ' + monthOnly(B.previousMonthKey(key)), (m.carry > 0 ? '+' : '−') + money(Math.abs(m.carry))) : '') +
+      statRow('Money in and returned', money(p.moneyIn)) +
+      statRow('Spent and lent', money(p.spent)) +
+      '<div class="bar' + (left < 0 ? ' over' : '') + '"><span style="width:' + pct.toFixed(0) + '%"></span></div>' +
+      '<div class="muted small">Over the daily limit on ' + overDays + ' of ' + p.daysInMonth + ' days</div>';
+
+    const hasChoice = Math.abs(left) >= 0.01;
+    $('wrapQuestion').parentElement.hidden = !hasChoice;
+    $('wrapQuestion').textContent = left < 0 ? 'How to cover the ' + money(-left) + '?' : 'What to do with the ' + money(left) + '?';
+    $('carryYes').textContent = (left < 0 ? 'Take from ' : 'Add to ') + next;
+    $('carryNo').textContent = left < 0 ? 'Start fresh' : 'Keep aside';
+    setCarry('yes');
+
+    const loans = B.openLoans(state.data.entries);
+    $('wrapOwed').hidden = !loans.length;
+    $('wrapOwed').textContent = '';
+    if (loans.length) {
+      const label = document.createElement('div');
+      label.className = 'muted small';
+      label.textContent = 'Still owed to you, moves to ' + next;
+      const names = document.createElement('div');
+      names.textContent = loans.map((l) => (l.who || 'Someone') + ' ' + moneyTidy(l.outstanding)).join(' · ');
+      const total = document.createElement('div');
+      total.className = 'owed-amount';
+      total.textContent = moneyTidy(loans.reduce((s, l) => s + l.outstanding, 0));
+      const text = document.createElement('div');
+      text.append(label, names);
+      $('wrapOwed').append(text, total);
+    }
+    $('wrapNext').textContent = 'Next: set up ' + next;
+    showScreen('wrapup');
+  }
+  const statRow = (a, b) => '<div class="stat"><span class="muted">' + esc(a) + '</span><b>' + esc(b) + '</b></div>';
+
+  function setCarry(v) {
+    state.carryChoice = v;
+    $('carryYes').setAttribute('aria-pressed', String(v === 'yes'));
+    $('carryNo').setAttribute('aria-pressed', String(v === 'no'));
+  }
+  $('carryYes').addEventListener('click', () => setCarry('yes'));
+  $('carryNo').addEventListener('click', () => setCarry('no'));
+  $('wrapNext').addEventListener('click', () => {
+    const key = state.wrapMonth;
+    const m = monthOf(key);
+    const left = B.monthPlan(key, budgetOf(m), state.data.entries, state.today).left;
+    m.closed = { left: B.round2(left), carry: state.carryChoice === 'yes' ? B.round2(left) : 0 };
+    persist();
+    showSetup('new');
+  });
+
+  /* ---------- month setup ---------- */
+
+  function carryInto(key) {
+    const m = monthOf(key);
+    if (m && m.carry !== undefined) return { amount: m.carry || 0, from: latestMonthBefore(key) };
+    const prev = latestMonthBefore(key);
+    const closed = prev && monthOf(prev).closed;
+    return { amount: closed ? closed.carry || 0 : 0, from: prev };
+  }
 
   function showSetup(mode) {
     state.setupMode = mode;
-    const key = monthKey();
-    const current = state.data.months[key];
-    const base = current || latestMonth();
+    const key = currentKey();
+    const current = monthOf(key);
+    const prev = latestMonthBefore(key);
+    const base = current || (prev && monthOf(prev)) || {};
     $('setupKicker').textContent = mode === 'edit' ? 'Edit month' : 'New month';
     $('setupTitle').textContent = monthName(key);
-    $('setupSubmit').textContent = mode === 'edit' ? 'Save' : 'Start ' + monthName(key).split(' ')[0];
+    $('setupSubmit').textContent = mode === 'edit' ? 'Save' : 'Start ' + monthOnly(key);
     $('setupCancel').hidden = mode !== 'edit';
-    $('backupBox').hidden = false;
     $('incomeInput').value = base.income ? base.income.toFixed(2) : '';
     $('currencyInput').value = base.currency || 'EUR';
+    $('incomeHint').hidden = !(mode === 'new' && prev && !current);
+    if (prev) $('incomeHint').textContent = 'Same as ' + monthOnly(prev) + ' · update it when your salary arrives';
     $('setupError').textContent = '';
-    $('app').hidden = true;
-    $('setup').hidden = false;
+    showScreen('setup');
     renderPreview();
-    $('incomeInput').focus();
   }
 
   function renderPreview() {
-    const key = monthKey();
+    const key = currentKey();
     const N = B.daysInMonth(key);
+    const carry = carryInto(key);
     const income = parseAmount($('incomeInput').value);
-    const daily = income > 0 ? income / N : 0;
     const cur = $('currencyInput').value;
-    let text;
-    try { text = new Intl.NumberFormat('en-IE', { style: 'currency', currency: cur }).format(daily); }
-    catch (e) { text = daily.toFixed(2) + ' ' + cur; }
+    const daily = income > 0 ? (income + carry.amount) / N : 0;
+
+    $('carryRow').hidden = !carry.amount;
+    if (carry.amount) {
+      $('carryRow').innerHTML = '<span class="muted">' + esc(carry.amount > 0 ? 'Left over from ' : 'Taken from ') + esc(carry.from ? monthOnly(carry.from) : 'last month') +
+        '</span><b>' + esc((carry.amount > 0 ? '+' : '−') + money(Math.abs(carry.amount), 2, cur)) + '</b>';
+    }
+    const text = money(daily, 2, cur);
     $('previewDaily').textContent = text;
     const lead = (B.parseYmd(key + '-01').getDay() + 6) % 7;
     const dows = ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d) => '<span class="dow">' + d + '</span>').join('');
@@ -116,9 +228,13 @@
       $('incomeInput').focus();
       return;
     }
-    state.data.months[monthKey()] = { income, currency: $('currencyInput').value };
+    const key = currentKey();
+    const existing = monthOf(key) || {};
+    state.data.months[key] = { ...existing, income, currency: $('currencyInput').value, carry: carryInto(key).amount };
     persist();
+    state.view = key;
     showApp();
+    syncRevolut(false);
   });
 
   /* ---------- backup ---------- */
@@ -153,36 +269,69 @@
   /* ---------- main view ---------- */
 
   function showApp() {
-    $('setup').hidden = true;
-    $('app').hidden = false;
-    if (!state.selected || state.selected.slice(0, 7) !== monthKey()) state.selected = state.today;
+    if (!state.view || !monthOf(state.view)) state.view = currentKey();
+    showScreen('app');
+    pickDefaultDay();
     resetEntryForm();
     render();
   }
 
+  function pickDefaultDay() {
+    if (state.selected && state.selected.slice(0, 7) === state.view) return;
+    state.selected = isPast() ? state.view + '-' + String(B.daysInMonth(state.view)).padStart(2, '0') : state.today;
+  }
+
   $('editMonthBtn').addEventListener('click', () => showSetup('edit'));
+  $('prevMonth').addEventListener('click', () => goMonth(-1));
+  $('nextMonth').addEventListener('click', () => goMonth(1));
+  function goMonth(step) {
+    const keys = setupKeys().filter((k) => k <= currentKey());
+    const i = keys.indexOf(state.view);
+    const target = keys[i + step];
+    if (!target) return;
+    state.view = target;
+    state.selected = null;
+    pickDefaultDay();
+    closeSheet();
+    render();
+  }
 
   function render() {
     const p = plan();
+    const past = isPast();
     const loans = B.openLoans(state.data.entries);
+    const inbox = rev().inbox;
+    document.body.classList.toggle('past-view', past);
     document.body.classList.toggle('has-loans', loans.length > 0);
+    document.body.classList.toggle('has-review', inbox.length > 0 && !past);
 
-    $('monthTitle').textContent = monthName(monthKey());
-    $('monthLeft').innerHTML =
-      '<span class="d-only">Left <b>' + esc(money(p.left, 0)) + '</b> for </span>' +
-      p.daysLeft + (p.daysLeft === 1 ? ' day' : ' days') + '<span class="m-only"> left</span>';
+    $('monthTitle').textContent = monthName(state.view);
+    const keys = setupKeys().filter((k) => k <= currentKey());
+    const i = keys.indexOf(state.view);
+    $('prevMonth').hidden = i <= 0;
+    $('nextMonth').hidden = i < 0 || i >= keys.length - 1;
+    if (i > 0) $('prevMonth').textContent = '‹ ' + monthShort(keys[i - 1]);
+    if (i >= 0 && i < keys.length - 1) $('nextMonth').textContent = monthShort(keys[i + 1]) + ' ›';
+    $('monthLeft').innerHTML = past
+      ? 'Month closed'
+      : '<span class="d-only">Left <b>' + esc(money(p.left, 0)) + '</b> for </span>' +
+        p.daysLeft + (p.daysLeft === 1 ? ' day' : ' days') + '<span class="m-only"> left</span>';
 
     renderCalendar(p);
     renderToday(p);
     renderDay();
     renderOwed(loans);
-    renderEntryPreview();
-    renderReturn(loans);
+    renderRevolutLink();
+    renderBanner(inbox);
+    renderReview();
+    if (!past) {
+      renderEntryPreview();
+      renderReturn(loans);
+    }
   }
 
   function renderCalendar(p) {
-    const key = monthKey();
-    const lead = (B.parseYmd(key + '-01').getDay() + 6) % 7;
+    const lead = (B.parseYmd(state.view + '-01').getDay() + 6) % 7;
     const cells = new Array(lead).fill(null).concat(p.days);
     while (cells.length % 7) cells.push(null);
 
@@ -222,14 +371,22 @@
     const btn = e.target.closest('[data-date]');
     if (!btn) return;
     state.selected = btn.dataset.date;
-    if (state.selected <= state.today) $('dateInput').value = state.selected;
+    if (!isPast() && state.selected <= state.today) $('dateInput').value = state.selected;
     render();
   });
 
   function renderToday(p) {
     const card = $('todayCard');
-    const t = p.today;
     card.classList.remove('over');
+    if (isPast()) {
+      $('todayLabel').textContent = 'Left at the end of the month';
+      $('todayAmount').textContent = (p.left < 0 ? '−' : '') + money(Math.abs(p.left));
+      $('todaySub').textContent = 'of ' + money(budgetOf(monthOf(state.view)) + p.moneyIn);
+      card.classList.toggle('over', p.left < 0);
+      return;
+    }
+    $('todayLabel').textContent = 'Left today';
+    const t = p.today;
     if (!t) return;
     if (t.allow <= 0) {
       $('todayAmount').textContent = money(0);
@@ -287,6 +444,12 @@
       text.className = 'what';
       const t = document.createElement('span');
       t.textContent = title;
+      if (e.rid) {
+        const badge = document.createElement('span');
+        badge.className = 'src';
+        badge.textContent = ' · Revolut';
+        t.appendChild(badge);
+      }
       text.appendChild(t);
       if (sub) {
         const s = document.createElement('small');
@@ -331,8 +494,8 @@
 
   function renderOwed(loans) {
     const total = loans.reduce((s, l) => s + l.outstanding, 0);
-    $('owedAmount').textContent = money(total, total % 1 ? 2 : 0);
-    $('owedNote').textContent = money(total, total % 1 ? 2 : 0) + ' owed';
+    $('owedAmount').textContent = moneyTidy(total);
+    $('owedNote').textContent = moneyTidy(total) + ' owed';
   }
 
   /* ---------- new entry ---------- */
@@ -353,10 +516,10 @@
   }
 
   function resetEntryForm() {
-    const key = monthKey();
+    const key = currentKey();
     $('dateInput').min = key + '-01';
     $('dateInput').max = state.today;
-    $('dateInput').value = state.selected && state.selected <= state.today ? state.selected : state.today;
+    $('dateInput').value = state.selected && state.selected.slice(0, 7) === key && state.selected <= state.today ? state.selected : state.today;
     $('amountInput').value = '';
     $('noteInput').value = '';
     setType(state.entryType);
@@ -373,12 +536,11 @@
 
   function renderEntryPreview() {
     const e = draftEntry();
-    const submit = $('entrySubmit');
-    submit.textContent = state.entryType === 'loan' && e.amount > 0 ? 'Add loan of ' + money(e.amount) : TYPES[state.entryType].submit;
+    $('entrySubmit').textContent = state.entryType === 'loan' && e.amount > 0 ? 'Add loan of ' + money(e.amount) : TYPES[state.entryType].submit;
     const out = $('entryPreview');
-    if (!month() || !(e.amount > 0) || !validDate(e.date)) { out.textContent = ''; return; }
-    const before = plan();
-    const after = plan([e]);
+    if (isPast() || !monthOf(currentKey()) || !(e.amount > 0) || !validDate(e.date)) { out.textContent = ''; return; }
+    const before = plan([], currentKey());
+    const after = plan([e], currentKey());
     if (before.tomorrow !== null) {
       out.innerHTML = 'From tomorrow: <b>' + esc(money(Math.max(before.tomorrow, 0))) + '</b> → <b>' + esc(money(Math.max(after.tomorrow, 0))) + '</b> a day';
     } else {
@@ -387,7 +549,7 @@
   }
 
   function validDate(d) {
-    return /^\d{4}-\d{2}-\d{2}$/.test(d) && d.slice(0, 7) === monthKey() && d <= state.today;
+    return /^\d{4}-\d{2}-\d{2}$/.test(d) && d.slice(0, 7) === currentKey() && d <= state.today;
   }
 
   $('entryForm').addEventListener('click', (e) => {
@@ -402,7 +564,7 @@
     const err = $('entryError');
     if (!(e.amount > 0)) { err.textContent = 'Enter an amount above zero.'; $('amountInput').focus(); return; }
     if (e.type === 'loan' && !e.who) { err.textContent = 'Who did you lend it to?'; $('noteInput').focus(); return; }
-    if (!validDate(e.date)) { err.textContent = 'Pick a day in ' + monthName(monthKey()).split(' ')[0] + ', up to today.'; $('dateInput').focus(); return; }
+    if (!validDate(e.date)) { err.textContent = 'Pick a day in ' + monthOnly(currentKey()) + ', up to today.'; $('dateInput').focus(); return; }
     err.textContent = '';
     state.data.entries.push(e);
     persist();
@@ -453,14 +615,14 @@
 
     const summary = $('returnSummary');
     const submit = $('returnSubmit');
-    if (!(amount > 0) || !month()) {
+    if (!(amount > 0) || !monthOf(currentKey())) {
       summary.innerHTML = '';
       submit.textContent = 'Confirm';
       return;
     }
     const r = B.allocate(amount, loans.filter((l) => state.chosenLoans.has(l.id)));
-    const before = plan();
-    const after = plan([{ type: 'return', date: state.today, amount, allocations: r.allocations }]);
+    const before = plan([], currentKey());
+    const after = plan([{ type: 'return', date: state.today, amount, allocations: r.allocations }], currentKey());
     summary.innerHTML =
       row2('To loans', money(r.toLoans)) +
       row2('Extra to budget', money(r.extra), 'gold') +
@@ -494,12 +656,258 @@
     });
   });
 
+  /* ---------- Revolut: review ---------- */
+
+  function reviewGroups() {
+    const r = rev();
+    const suggestions = R.suggestAll(r.inbox, { entries: state.data.entries, rules: r.rules, money });
+    const txById = {};
+    for (const t of r.inbox) txById[t.id] = t;
+    return { groups: R.group(r.inbox, suggestions), txById };
+  }
+
+  function renderBanner(inbox) {
+    const show = inbox.length > 0 && !isPast();
+    $('revBanner').hidden = !show;
+    if (!show) return;
+    $('revBannerTitle').textContent = inbox.length + ' new from Revolut';
+    $('revBannerSub').textContent = rev().status && rev().status.lastSync ? 'Synced at ' + timeOf(rev().status.lastSync) : '';
+  }
+
+  function renderReview() {
+    const list = $('reviewList');
+    if (!rev().inbox.length || isPast()) { list.textContent = ''; return; }
+    const { groups } = reviewGroups();
+    list.textContent = '';
+    let added = 0;
+    let skipped = 0;
+    for (const g of groups) {
+      const pick = g.options.includes(state.reviewChoices[g.key]) ? state.reviewChoices[g.key] : g.pick;
+      if (pick === 'ignore' || pick === 'own' || pick === 'same') skipped += g.ids.length; else added += g.ids.length;
+
+      const item = document.createElement('div');
+      item.className = 'rev-item';
+      const head = document.createElement('div');
+      head.className = 'rev-item-head';
+      const left = document.createElement('div');
+      const name = document.createElement('div');
+      name.className = 'strong';
+      name.textContent = g.name;
+      const meta = document.createElement('div');
+      meta.className = 'muted small';
+      meta.textContent = g.ids.length > 1
+        ? g.ids.length + ' payments · ' + shortDate(g.first) + ' – ' + shortDate(g.last)
+        : shortDate(g.first);
+      left.append(name, meta);
+      const amt = document.createElement('div');
+      amt.className = 'amt' + (g.dir === 'in' ? ' plus' : '');
+      amt.textContent = (g.dir === 'in' ? '+' : '') + money(g.total);
+      head.append(left, amt);
+      item.appendChild(head);
+      if (g.note) {
+        const note = document.createElement('div');
+        note.className = 'rev-note';
+        note.textContent = g.note;
+        item.appendChild(note);
+      }
+      const seg = document.createElement('div');
+      seg.className = 'seg small-seg';
+      seg.setAttribute('role', 'group');
+      seg.setAttribute('aria-label', 'What is ' + g.name + '?');
+      for (const o of g.options) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = R.LABELS[o];
+        b.setAttribute('aria-pressed', String(o === pick));
+        b.addEventListener('click', () => { state.reviewChoices[g.key] = o; renderReview(); });
+        seg.appendChild(b);
+      }
+      item.appendChild(seg);
+      list.appendChild(item);
+    }
+    $('reviewSub').textContent = groups.length < rev().inbox.length ? 'Grouped by place' : 'Choose what each one is';
+    $('reviewSave').textContent = 'Save · ' + added + ' added, ' + skipped + ' skipped';
+  }
+
+  $('reviewSave').addEventListener('click', () => {
+    const { groups } = reviewGroups();
+    const choices = {};
+    for (const g of groups) {
+      const pick = g.options.includes(state.reviewChoices[g.key]) ? state.reviewChoices[g.key] : g.pick;
+      for (const id of g.ids) choices[id] = pick;
+    }
+    const result = R.apply(state.data, choices, { money, newId: Store.newId });
+    state.reviewChoices = {};
+    persist();
+    closeSheet();
+    render();
+    toast('Saved: ' + result.added + ' added, ' + result.skipped + ' skipped');
+  });
+
+  /* ---------- Revolut: connection ---------- */
+
+  const configured = () => !!(rev().url && Store.getSecret());
+
+  async function api(path, method = 'GET', body) {
+    const base = (rev().url || '').replace(/\/+$/, '');
+    const res = await fetch(base + path, {
+      method,
+      headers: { Authorization: 'Bearer ' + Store.getSecret(), 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'The cloud function answered ' + res.status + '.');
+    return data;
+  }
+
+  async function syncRevolut(force) {
+    if (!configured() || state.syncing || !monthOf(currentKey())) return;
+    const r = rev();
+    state.syncing = true;
+    state.lastSyncTry = Date.now();
+    renderRevolutLink();
+    try {
+      const res = await api('/sync', 'POST', { since: r.start || currentKey() + '-01', force: !!force });
+      r.status = res.status;
+      r.localError = null;
+      const n = R.ingest(state.data, res.transactions || [], { start: r.start, today: state.today, currency: monthOf(currentKey()).currency });
+      persist();
+      if (n && !$('app').hidden) toast(n + ' new from Revolut');
+    } catch (err) {
+      r.localError = err.message === 'Failed to fetch' ? 'Could not reach the cloud function. Check the address.' : err.message;
+      persist();
+    } finally {
+      state.syncing = false;
+      if (!$('app').hidden) render();
+      if (!$('revolutScreen').hidden) renderRevolutScreen();
+    }
+  }
+
+  function needsAttention() {
+    const s = rev().status;
+    if (rev().localError || (s && s.lastError)) return true;
+    return !!(s && s.validUntil && Date.parse(s.validUntil) - Date.now() < 14 * 86400000);
+  }
+
+  function renderRevolutLink() {
+    const link = $('revolutLink');
+    const s = rev().status;
+    if (!configured() || !s || !s.connected) link.textContent = 'Connect Revolut';
+    else if (state.syncing) link.textContent = 'Revolut · syncing…';
+    else if (needsAttention()) link.textContent = 'Revolut · needs attention';
+    else link.textContent = 'Revolut · synced ' + timeOf(s.lastSync);
+    link.classList.toggle('attention', !!(s && s.connected && needsAttention()));
+  }
+
+  function showRevolutScreen() {
+    const r = rev();
+    $('revUrl').value = r.url || '';
+    $('revCode').value = Store.getSecret();
+    $('revStart').value = r.start || currentKey() + '-01';
+    $('revStart').max = state.today;
+    $('revFormError').textContent = '';
+    showScreen('revolutScreen');
+    renderRevolutScreen();
+    if (configured()) {
+      api('/status').then((s) => { rev().status = s; rev().localError = null; persist(); renderRevolutScreen(); })
+        .catch((err) => { rev().localError = err.message; renderRevolutScreen(); });
+    }
+  }
+
+  function renderRevolutScreen() {
+    const r = rev();
+    const s = r.status || {};
+    const connected = configured() && s.connected;
+    $('revState').textContent = connected ? 'Connected' : 'Not connected';
+    $('revDot').classList.toggle('on', !!connected);
+    const acc = (s.accounts || []).map((a) => a.currency).filter(Boolean);
+    $('revAccount').textContent = connected ? 'Personal account' + (acc.length ? ' · ' + [...new Set(acc)].join(', ') : '') : 'Fill in the details below, then connect.';
+    $('revLastSync').textContent = connected ? (state.syncing ? 'Syncing…' : timeOf(s.lastSync)) : '–';
+    $('revError').textContent = r.localError || s.lastError || '';
+    $('revSyncNow').disabled = !connected || state.syncing;
+    $('revDisconnect').hidden = !connected;
+    $('revConnect').textContent = connected ? 'Save and reconnect' : 'Connect Revolut';
+
+    const until = s.validUntil ? Date.parse(s.validUntil) : null;
+    const daysLeft = until ? Math.ceil((until - Date.now()) / 86400000) : null;
+    const ending = connected && daysLeft !== null && daysLeft < 14;
+    const refused = connected && /renew|refused|ended/i.test(s.lastError || '');
+    $('revRenewCard').hidden = !(ending || refused);
+    $('revRenewTitle').textContent = daysLeft !== null && daysLeft <= 0 || refused ? 'Access has ended' : 'Access ends in ' + daysLeft + (daysLeft === 1 ? ' day' : ' days');
+  }
+
+  async function startConnect() {
+    const r = rev();
+    $('revFormError').textContent = '';
+    $('revConnect').disabled = true;
+    $('revRenew').disabled = true;
+    try {
+      const res = await api('/connect', 'POST', { start: r.start });
+      if (!res.url) throw new Error('No approval link came back.');
+      window.location.href = res.url;
+    } catch (err) {
+      $('revFormError').textContent = err.message === 'Failed to fetch' ? 'Could not reach the cloud function. Check the address.' : err.message;
+      $('revConnect').disabled = false;
+      $('revRenew').disabled = false;
+    }
+  }
+
+  $('revolutLink').addEventListener('click', showRevolutScreen);
+  $('revBack').addEventListener('click', () => { monthOf(currentKey()) ? showApp() : start(); });
+  $('revSyncNow').addEventListener('click', () => syncRevolut(true));
+  $('revRenew').addEventListener('click', startConnect);
+  $('revForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const url = $('revUrl').value.trim();
+    const code = $('revCode').value.trim();
+    const startDate = $('revStart').value;
+    if (!/^https:\/\/[^\s/]+/.test(url)) { $('revFormError').textContent = 'Enter the cloud function address, starting with https://'; return; }
+    if (code.length < 16) { $('revFormError').textContent = 'The access code should be at least 16 characters.'; return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || startDate > state.today) { $('revFormError').textContent = 'Pick the first day to import, up to today.'; return; }
+    const r = rev();
+    r.url = url.replace(/\/+$/, '');
+    r.start = startDate;
+    Store.setSecret(code);
+    persist();
+    startConnect();
+  });
+  $('revDisconnect').addEventListener('click', async () => {
+    if (!window.confirm('Disconnect Revolut? Entries already imported stay.')) return;
+    try {
+      await api('/disconnect', 'POST');
+    } catch (err) { /* forget it locally anyway */ }
+    const r = rev();
+    r.status = { connected: false };
+    r.inbox = [];
+    r.localError = null;
+    persist();
+    renderRevolutScreen();
+    toast('Revolut disconnected');
+  });
+
+  // Coming back from approving access in Revolut.
+  function handleReturnFromBank() {
+    const h = window.location.hash;
+    if (!/^#revolut-/.test(h)) return false;
+    history.replaceState(null, '', window.location.pathname + window.location.search);
+    if (h === '#revolut-connected') {
+      toast('Revolut connected');
+      return 'connected';
+    }
+    const reason = decodeURIComponent(h.split('=')[1] || '');
+    rev().localError = reason === 'expired'
+      ? 'The approval took too long or was already used. Try connecting again.'
+      : 'Revolut access was not approved (' + reason + ').';
+    persist();
+    return 'error';
+  }
+
   /* ---------- sheets (phones) ---------- */
 
   let sheetOpen = null;
   function openSheet(which, type) {
-    const sheet = which === 'return' ? $('returnSheet') : $('entrySheet');
-    if (which !== 'return') setType(type || state.entryType);
+    const sheet = which === 'return' ? $('returnSheet') : which === 'review' ? $('reviewSheet') : $('entrySheet');
+    if (which === 'entry') setType(type || state.entryType);
     if (!desktop.matches) {
       closeSheet();
       sheet.classList.add('open');
@@ -509,7 +917,8 @@
     } else {
       sheet.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
-    (which === 'return' ? $('returnAmount') : $('amountInput')).focus({ preventScroll: !desktop.matches ? true : false });
+    const focus = which === 'return' ? $('returnAmount') : which === 'review' ? $('reviewSave') : $('amountInput');
+    focus.focus({ preventScroll: !desktop.matches });
   }
   function closeSheet() {
     if (!sheetOpen) return;
@@ -521,7 +930,10 @@
 
   document.addEventListener('click', (e) => {
     const opener = e.target.closest('[data-open]');
-    if (opener) openSheet(opener.dataset.open === 'return' ? 'return' : 'entry', opener.dataset.open);
+    if (opener) {
+      const t = opener.dataset.open;
+      openSheet(t === 'return' || t === 'review' ? t : 'entry', t);
+    }
     if (e.target.closest('.close-sheet')) closeSheet();
   });
   $('backdrop').addEventListener('click', closeSheet);
@@ -550,18 +962,35 @@
 
   function start() {
     state.today = B.ymd(new Date());
-    if (month()) showApp(); else showSetup('new');
+    const key = currentKey();
+    const back = handleReturnFromBank();
+    if (back === 'error') { showRevolutScreen(); return; }
+    if (monthOf(key)) {
+      state.view = key;
+      showApp();
+      syncRevolut(false);
+      return;
+    }
+    const prev = latestMonthBefore(key);
+    if (prev && !monthOf(prev).closed) showWrapUp(prev);
+    else showSetup('new');
   }
 
   setInterval(() => {
     const now = B.ymd(new Date());
     if (now === state.today) return;
-    const wasSelectedToday = state.selected === state.today;
+    const wasToday = state.selected === state.today;
+    const wasCurrent = state.view === currentKey();
     state.today = now;
-    if (!month()) { showSetup('new'); return; }
-    if (wasSelectedToday) state.selected = now;
+    if (!monthOf(currentKey())) { start(); return; }
+    if (wasToday) state.selected = now;
+    if (wasCurrent) state.view = currentKey();
     if (!$('app').hidden) { $('dateInput').max = now; render(); }
   }, 60 * 1000);
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && Date.now() - state.lastSyncTry > 15 * 60 * 1000) syncRevolut(false);
+  });
 
   start();
 })();

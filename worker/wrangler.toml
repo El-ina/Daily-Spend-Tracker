@@ -1,0 +1,21 @@
+# Only needed if you deploy with the Wrangler command line tool.
+# The step-by-step guide in SETUP.md uses the Cloudflare dashboard instead.
+name = "daily-spend-revolut"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+APP_URL = "https://el-ina.github.io/Daily-Spend-Tracker/"
+COUNTRY = "BG"
+
+[[kv_namespaces]]
+binding = "DATA"
+id = "PUT-YOUR-KV-NAMESPACE-ID-HERE"
+
+[triggers]
+crons = ["0 0,6,12,18 * * *"]
+
+# Secrets are set separately and never stored in this file:
+#   npx wrangler secret put EB_APP_ID
+#   npx wrangler secret put EB_PRIVATE_KEY
+#   npx wrangler secret put ACCESS_CODE

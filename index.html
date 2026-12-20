@@ -14,10 +14,34 @@
 </head>
 <body>
 
-  <!-- Month setup: shown when the current month has no income yet, or from "Edit month" -->
-  <section id="setup" class="setup" hidden>
+  <!-- End of a month: what happened and what to do with what's left -->
+  <section id="wrapup" class="screen" hidden>
     <header class="topbar"><span class="brand">Daily spend</span></header>
-    <div class="setup-body">
+    <div class="screen-body wrap-body">
+      <div class="wrap-main">
+        <div>
+          <p class="muted" id="wrapKicker">December is over</p>
+          <div class="wrap-amount" id="wrapAmount">€0.00</div>
+          <p class="muted wrap-label" id="wrapLabel">left over</p>
+        </div>
+        <div class="card stats" id="wrapStats"></div>
+        <div class="field">
+          <span class="field-label" id="wrapQuestion">What to do with it?</span>
+          <div class="seg two-seg" role="group" aria-labelledby="wrapQuestion">
+            <button type="button" data-carry="yes" aria-pressed="true" id="carryYes">Add to January</button>
+            <button type="button" data-carry="no" aria-pressed="false" id="carryNo">Keep aside</button>
+          </div>
+        </div>
+        <div class="card owed-line" id="wrapOwed" hidden></div>
+        <button type="button" class="btn primary" id="wrapNext">Next: set up January</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Month setup: a new month, or "Edit month" -->
+  <section id="setup" class="screen" hidden>
+    <header class="topbar"><span class="brand">Daily spend</span></header>
+    <div class="screen-body setup-body">
       <form id="setupForm" class="setup-form" novalidate>
         <div>
           <p class="muted" id="setupKicker">New month</p>
@@ -37,12 +61,14 @@
             </select>
           </div>
         </div>
+        <p class="gold small" id="incomeHint" hidden></p>
+        <div class="card carry-row" id="carryRow" hidden></div>
         <p class="error" id="setupError" role="alert"></p>
         <div class="setup-actions">
           <button type="submit" class="btn primary" id="setupSubmit">Start December</button>
           <button type="button" class="btn ghost" id="setupCancel" hidden>Cancel</button>
         </div>
-        <div class="backup" id="backupBox" hidden>
+        <div class="backup">
           <span class="muted">Backup</span>
           <button type="button" class="btn link" id="exportBtn">Export data</button>
           <button type="button" class="btn link" id="importBtn">Import data</button>
@@ -59,15 +85,69 @@
     </div>
   </section>
 
+  <!-- Revolut connection -->
+  <section id="revolutScreen" class="screen" hidden>
+    <header class="topbar"><span class="brand">Daily spend</span></header>
+    <div class="screen-body rev-body">
+      <button type="button" class="btn link back" id="revBack">← Back</button>
+      <h1>Revolut</h1>
+
+      <div class="card rev-card" id="revStatusCard">
+        <div class="rev-head">
+          <div>
+            <div class="strong" id="revState">Not connected</div>
+            <div class="muted small" id="revAccount"></div>
+          </div>
+          <span class="state-dot" id="revDot"></span>
+        </div>
+        <div class="rev-row"><span class="muted">Last sync</span><span id="revLastSync">–</span></div>
+        <div class="rev-row"><span class="muted">Checks for new payments</span><span>Every 6 hours and when you open the app</span></div>
+        <p class="error" id="revError" role="alert"></p>
+        <button type="button" class="btn ghost" id="revSyncNow">Sync now</button>
+      </div>
+
+      <div class="card rev-card warn" id="revRenewCard" hidden>
+        <div>
+          <div class="strong" id="revRenewTitle">Access ends soon</div>
+          <div class="muted small">Approve it again in the Revolut app to keep syncing.</div>
+        </div>
+        <button type="button" class="btn primary" id="revRenew">Renew access</button>
+      </div>
+
+      <form class="card rev-card" id="revForm" novalidate>
+        <div class="field">
+          <label for="revUrl">Cloud function address</label>
+          <input id="revUrl" type="url" inputmode="url" autocomplete="off" placeholder="https://daily-spend-revolut.yourname.workers.dev">
+        </div>
+        <div class="field">
+          <label for="revCode">Access code</label>
+          <input id="revCode" type="password" autocomplete="off" placeholder="The ACCESS_CODE you set in Cloudflare">
+          <span class="muted small">Saved on this device only, never in backups.</span>
+        </div>
+        <div class="field">
+          <label for="revStart">Import payments from</label>
+          <input id="revStart" type="date">
+        </div>
+        <p class="error" id="revFormError" role="alert"></p>
+        <button type="submit" class="btn primary" id="revConnect">Connect Revolut</button>
+      </form>
+
+      <button type="button" class="btn link danger" id="revDisconnect" hidden>Disconnect Revolut</button>
+    </div>
+  </section>
+
   <!-- Main app -->
   <div id="app" class="app" hidden>
     <header class="topbar">
       <div class="title-group">
         <span class="brand">Daily spend</span>
+        <button type="button" class="btn link month-nav" id="prevMonth" hidden>‹ Nov</button>
         <h1 id="monthTitle">December 2026</h1>
+        <button type="button" class="btn link month-nav" id="nextMonth" hidden>Jan ›</button>
       </div>
       <div class="top-meta">
         <span id="monthLeft" class="muted"></span>
+        <button type="button" class="btn link" id="revolutLink">Connect Revolut</button>
         <button type="button" class="btn link" id="editMonthBtn">Edit month</button>
       </div>
     </header>
@@ -89,9 +169,17 @@
 
       <div class="col-side">
         <section class="today" id="todayCard" aria-live="polite">
-          <div class="today-label">Left today</div>
+          <div class="today-label" id="todayLabel">Left today</div>
           <div class="today-amount" id="todayAmount">€0.00</div>
           <div class="today-sub" id="todaySub"></div>
+        </section>
+
+        <section class="card rev-banner" id="revBanner" hidden>
+          <div>
+            <div class="strong" id="revBannerTitle">New from Revolut</div>
+            <div class="muted small" id="revBannerSub"></div>
+          </div>
+          <button type="button" class="btn gold-btn" data-open="review">Review</button>
         </section>
 
         <div class="seg launcher" role="group" aria-label="Add an entry">
@@ -99,6 +187,18 @@
           <button type="button" data-open="income">Money in</button>
           <button type="button" data-open="loan">Lent</button>
         </div>
+
+        <!-- From Revolut: inline on desktop, a bottom sheet on phones -->
+        <section class="card sheet review" id="reviewSheet" aria-labelledby="reviewTitle">
+          <div class="grabber" aria-hidden="true"></div>
+          <div class="sheet-head">
+            <h2 id="reviewTitle">From Revolut</h2>
+            <span class="muted small" id="reviewSub">Choose what each one is</span>
+            <button type="button" class="btn link close-sheet">Later</button>
+          </div>
+          <div id="reviewList" class="review-list"></div>
+          <button type="button" class="btn primary gold-fill" id="reviewSave">Save</button>
+        </section>
 
         <!-- New entry: inline on desktop, a bottom sheet on phones -->
         <section class="card sheet" id="entrySheet" aria-labelledby="entryTitle">
@@ -174,6 +274,7 @@
   </div>
 
   <script src="js/budget.js"></script>
+  <script src="js/revolut.js"></script>
   <script src="js/store.js"></script>
   <script src="js/app.js"></script>
 </body>

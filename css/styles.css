@@ -51,7 +51,7 @@ button { cursor: pointer; }
 .btn.link:hover { color: var(--text); }
 
 .field { display: flex; flex-direction: column; gap: 6px; }
-label, legend { font-size: 13px; font-weight: 600; color: var(--muted); }
+label, legend, .field-label { font-size: 13px; font-weight: 600; color: var(--muted); }
 input, select {
   min-height: 48px; font-size: 16px; border: 1.5px solid var(--line); border-radius: 10px;
   padding: 0 12px; background: var(--bg); width: 100%;
@@ -93,7 +93,9 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .title-group { display: flex; align-items: baseline; gap: 16px; }
 .brand { display: none; font-family: var(--display); font-weight: 700; font-size: 18px; color: var(--muted); }
 .topbar h1 { font-size: 26px; }
-.top-meta { display: flex; align-items: baseline; gap: 14px; font-size: 14px; }
+.top-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; font-size: 14px; width: 100%; }
+.top-meta > * { white-space: nowrap; }
+#revolutLink { font-size: 14px; min-height: 32px; }
 .top-meta b { color: var(--text); }
 .d-only { display: none; }
 #editMonthBtn { font-size: 14px; min-height: 32px; }
@@ -228,8 +230,8 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 
 .setup-body { padding: 32px 22px 28px; display: flex; flex-direction: column; gap: 30px; }
 .setup-form { display: flex; flex-direction: column; gap: 28px; }
-.setup h1 { font-size: 40px; margin-top: 4px; }
-.setup p { margin: 0; }
+.screen h1 { font-size: 40px; margin-top: 4px; }
+.screen p { margin: 0; }
 .lead { margin-top: 8px !important; font-size: 15px; }
 .income-row { display: grid; grid-template-columns: minmax(0, 1fr) 104px; gap: 12px; align-items: end; }
 .setup-actions { display: flex; flex-direction: column; gap: 10px; }
@@ -244,14 +246,78 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .preview-grid .pday b { font-weight: 600; }
 .preview-grid .pday em { display: none; }
 
+/* ---------- shared bits for the newer screens ---------- */
+
+.strong { font-weight: 600; font-size: 16px; }
+.gold { color: var(--gold); }
+.screen-body { padding: 32px 22px 28px; display: flex; flex-direction: column; gap: 24px; }
+.two-seg { grid-template-columns: repeat(2, minmax(0, 1fr)); background: var(--surface); }
+.small-seg button { min-height: 42px; font-size: 14px; }
+
+/* End of month */
+.wrap-main { display: flex; flex-direction: column; gap: 24px; }
+.wrap-amount { font-family: var(--display); font-weight: 700; font-size: 52px; line-height: 1.05; margin-top: 6px; }
+.wrap-amount.over { color: var(--over); }
+.wrap-label { font-size: 16px; margin-top: 4px !important; }
+.stats { display: flex; flex-direction: column; gap: 12px; padding: 18px; }
+.stat { display: flex; justify-content: space-between; gap: 12px; font-size: 15px; }
+.bar { height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.bar span { display: block; height: 100%; border-radius: 4px; background: var(--bar); }
+.bar.over span { background: var(--over); }
+.owed-line { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+#wrapNext { margin-top: 8px; }
+.carry-row { display: flex; justify-content: space-between; gap: 12px; font-size: 15px; padding: 12px 14px; border-radius: 12px; margin-top: -14px; }
+#incomeHint { margin-top: -16px; }
+
+/* Revolut connection */
+.rev-body { max-width: 560px; margin: 0 auto; width: 100%; }
+.rev-body .back { align-self: flex-start; padding: 0; }
+.rev-card { display: flex; flex-direction: column; gap: 14px; }
+.rev-card.warn { border: 1.5px solid var(--over); }
+.rev-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.rev-row { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
+.rev-row + .rev-row { border-top: 0; padding-top: 0; }
+.rev-row span:last-child { text-align: right; }
+.state-dot { width: 10px; height: 10px; border-radius: 5px; background: var(--line); flex: none; }
+.state-dot.on { background: var(--bar); }
+.btn.danger { color: var(--over); align-self: center; }
+.btn:disabled { opacity: 0.5; cursor: default; }
+#revolutLink.attention { color: var(--over); }
+.month-nav { font-size: 14px; min-height: 32px; padding: 0 2px; }
+
+/* New from Revolut */
+.rev-banner { order: 3; display: flex; justify-content: space-between; align-items: center; gap: 12px; border: 1.5px solid var(--gold); }
+.btn.gold-btn { background: var(--gold); color: var(--bg); min-height: 44px; font-size: 15px; padding: 0 18px; border-radius: 10px; }
+.btn.gold-fill { background: var(--gold); }
+.review-list { display: flex; flex-direction: column; gap: 12px; }
+.rev-item { background: var(--bg); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.rev-item .seg { background: var(--surface); }
+.rev-item-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.rev-item .amt { font-family: var(--display); font-weight: 700; font-size: 17px; white-space: nowrap; }
+.rev-item .amt.plus { color: var(--gold); }
+.rev-note { font-size: 13px; color: var(--gold); }
+#reviewSheet .sheet-head { flex-wrap: wrap; }
+#reviewSheet .sheet-head h2 { flex: 1 0 auto; }
+#reviewSheet #reviewSub { order: 3; flex-basis: 100%; margin-top: -10px; }
+.entry-list .src { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.launcher { order: 4; }
+.day-card { order: 5; }
+.owed-card { order: 6; }
+#entrySheet, #returnSheet, #reviewSheet { order: 7; }
+
+/* Looking back at a finished month */
+.past-view .launcher, .past-view #entrySheet, .past-view #returnSheet, .past-view .owed-card,
+.past-view #reviewSheet, .past-view #revBanner, .past-view #editMonthBtn { display: none !important; }
+
 /* ---------- desktop ---------- */
 
 @media (min-width: 900px) {
   .topbar { max-width: 1360px; margin: 0 auto; padding: 20px 40px; border-bottom: 1px solid var(--surface-2); }
-  .app > .topbar, .setup > .topbar { max-width: none; padding-left: max(40px, calc((100vw - 1360px) / 2 + 40px)); padding-right: max(40px, calc((100vw - 1360px) / 2 + 40px)); }
+  .app > .topbar, .screen > .topbar { max-width: none; padding-left: max(40px, calc((100vw - 1360px) / 2 + 40px)); padding-right: max(40px, calc((100vw - 1360px) / 2 + 40px)); }
   .brand { display: inline; }
   .topbar h1 { font-size: 30px; }
   .d-only { display: inline; }
+  .top-meta { width: auto; }
   .m-only { display: none; }
 
   .layout {
@@ -306,9 +372,18 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
   .btn.primary { min-height: 48px; font-size: 15px; }
   #returnSubmit { background: transparent; border: 1.5px solid var(--gold); color: var(--gold); }
 
-  .setup-body { max-width: 1160px; margin: 0 auto; padding: 72px 40px; flex-direction: row; align-items: center; gap: 72px; }
+  .screen-body { max-width: 1160px; margin: 0 auto; padding: 72px 40px; }
+  .setup-body { flex-direction: row; align-items: center; gap: 72px; }
+  .wrap-body { max-width: 640px; }
+  .wrap-amount { font-size: 60px; }
+  .rev-body { max-width: 600px; padding-top: 48px; }
+  .rev-banner { display: none !important; }
+  #reviewSheet { display: none; }
+  .has-review #reviewSheet { display: flex; border: 1.5px solid var(--gold); }
+  .rev-item { padding: 12px 14px; gap: 8px; }
+  .small-seg button { min-height: 36px; font-size: 13px; }
   .setup-form { flex: 1 1 380px; gap: 32px; }
-  .setup h1 { font-size: 52px; }
+  .screen h1 { font-size: 52px; }
   .lead { font-size: 17px; }
   .income-row { max-width: 460px; grid-template-columns: minmax(0, 1fr) 110px; }
   .setup-actions { flex-direction: row; }

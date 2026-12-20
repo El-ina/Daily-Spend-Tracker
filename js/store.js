@@ -1,12 +1,15 @@
 /*
  * Daily spend: saving data in this browser (localStorage).
- * Shape: { version: 1, months: { "2026-12": { income, currency } }, entries: [...] }
+ * Shape: { version: 1, months: { "2026-12": { income, currency, carry?, closed? } }, entries: [...], revolut?: {...} }
+ * The Revolut access code is kept under its own key so it never ends up in a backup file.
  */
 (function (root) {
   'use strict';
 
   const KEY = 'daily-spend:v1';
+  const SECRET_KEY = 'daily-spend:revolut-code';
   let memory = null; // used if localStorage is blocked (e.g. private mode)
+  let memorySecret = '';
 
   function empty() {
     return { version: 1, months: {}, entries: [] };
@@ -37,9 +40,20 @@
     }
   }
 
+  function getSecret() {
+    try { return localStorage.getItem(SECRET_KEY) || ''; } catch (e) { return memorySecret; }
+  }
+  function setSecret(value) {
+    try {
+      if (value) localStorage.setItem(SECRET_KEY, value); else localStorage.removeItem(SECRET_KEY);
+    } catch (e) {
+      memorySecret = value || '';
+    }
+  }
+
   function newId() {
     return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   }
 
-  root.Store = { load, save, valid, newId };
+  root.Store = { load, save, valid, newId, getSecret, setSecret };
 })(window);
