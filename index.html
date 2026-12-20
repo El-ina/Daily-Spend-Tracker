@@ -43,6 +43,13 @@
     <header class="topbar"><span class="brand">Daily spend</span></header>
     <div class="screen-body setup-body">
       <form id="setupForm" class="setup-form" novalidate>
+        <div class="card join-card" id="joinCard">
+          <div>
+            <div class="strong">Already using Daily spend?</div>
+            <div class="muted small">Bring everything over from your other device instead of starting again.</div>
+          </div>
+          <button type="button" class="btn gold-btn" id="joinSync">Sync from my other device</button>
+        </div>
         <div>
           <p class="muted" id="setupKicker">New month</p>
           <h1 id="setupTitle">December 2026</h1>
@@ -68,7 +75,6 @@
           <button type="submit" class="btn primary" id="setupSubmit">Start December</button>
           <button type="button" class="btn ghost" id="setupCancel" hidden>Cancel</button>
         </div>
-        <button type="button" class="btn link join-sync" id="joinSync">Already using Daily spend on another device? Turn on sync</button>
         <div class="backup">
           <span class="muted">Backup</span>
           <button type="button" class="btn link" id="exportBtn">Export data</button>
@@ -92,6 +98,7 @@
     <div class="screen-body rev-body">
       <button type="button" class="btn link back" id="revBack">← Back</button>
       <h1>Sync &amp; Revolut</h1>
+      <p class="muted join-note" id="joinNote" hidden>Enter the same cloud function address, access code and sync passphrase you use on your other device. Your months, entries and loans come over as they are.</p>
 
       <form class="card rev-card" id="cfForm" novalidate>
         <div>

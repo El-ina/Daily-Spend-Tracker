@@ -194,6 +194,7 @@
     $('setupTitle').textContent = monthName(key);
     $('setupSubmit').textContent = mode === 'edit' ? 'Save' : 'Start ' + monthOnly(key);
     $('setupCancel').hidden = mode !== 'edit';
+    $('joinCard').hidden = mode === 'edit' || syncOn();
     $('incomeInput').value = base.income ? base.income.toFixed(2) : '';
     $('currencyInput').value = base.currency || 'EUR';
     $('incomeHint').hidden = !(mode === 'new' && prev && !current);
@@ -807,7 +808,7 @@
     onChange: (st) => {
       if (st.wrongPassphrase) Store.setLocal(PASS_KEY, '');
       // Another device may have set up this month already.
-      if (!$('setup').hidden || !$('wrapup').hidden) { if (monthOf(currentKey())) { state.view = currentKey(); showApp(); } }
+      if ((!$('setup').hidden || !$('wrapup').hidden) && !state.joining) { if (monthOf(currentKey())) { state.view = currentKey(); showApp(); } }
       else if (!$('app').hidden && !st.syncing) render();
       renderRevolutLink();
       if (!$('revolutScreen').hidden) renderSettings();
@@ -887,6 +888,10 @@
     const r = rev();
     const s = r.status || {};
     const ready = configured();
+    const joining = !!state.joining && !syncOn();
+    $('joinNote').hidden = !joining;
+    $('revStatusCard').hidden = joining;
+    if (joining) { $('revRenewCard').hidden = true; $('revDisconnect').hidden = true; }
     $('cfState').textContent = ready ? 'Saved on this device.' : 'Needed for both device sync and Revolut.';
 
     // Device sync
@@ -918,13 +923,13 @@
     $('revConnect').textContent = connected ? 'Reconnect Revolut' : 'Connect Revolut';
     $('revConnect').classList.toggle('primary', !connected);
     $('revConnect').classList.toggle('ghost', !!connected);
-    $('revDisconnect').hidden = !connected;
+    $('revDisconnect').hidden = joining || !connected;
 
     const until = s.validUntil ? Date.parse(s.validUntil) : null;
     const daysLeft = until ? Math.ceil((until - Date.now()) / 86400000) : null;
     const ending = connected && daysLeft !== null && daysLeft < 14;
     const refused = connected && /renew|refused|ended/i.test(s.lastError || '');
-    $('revRenewCard').hidden = !(ending || refused);
+    $('revRenewCard').hidden = joining || !(ending || refused);
     $('revRenewTitle').textContent = (daysLeft !== null && daysLeft <= 0) || refused ? 'Access has ended' : 'Access ends in ' + daysLeft + (daysLeft === 1 ? ' day' : ' days');
   }
 
@@ -948,8 +953,8 @@
   }
 
   $('revolutLink').addEventListener('click', showSettings);
-  $('joinSync').addEventListener('click', showSettings);
-  $('revBack').addEventListener('click', () => { monthOf(currentKey()) ? showApp() : start(); });
+  $('joinSync').addEventListener('click', () => { state.joining = true; showSettings(); });
+  $('revBack').addEventListener('click', () => { state.joining = false; chooseScreen(); });
 
   $('cfForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -988,6 +993,11 @@
     } else if (st && st.error) {
       $('syncError').textContent = st.error;
       Store.setLocal(PASS_KEY, '');
+    } else if (state.joining) {
+      state.joining = false;
+      const ready = chooseScreen();
+      toast(ready ? 'Synced from your other device' : st.devices > 1 ? 'Sync on · set up this month to start' : 'Sync on · no other device has synced yet');
+      return;
     } else {
       toast(st && st.devices > 1 ? 'Sync on · merged with your other devices' : 'Sync on');
     }
@@ -1096,21 +1106,26 @@
 
   /* ---------- start, and keep "today" current ---------- */
 
-  function start() {
-    state.today = B.ymd(new Date());
+  // Pick the right screen for today's data. Returns true when the month is ready to use.
+  function chooseScreen() {
     const key = currentKey();
-    const back = handleReturnFromBank();
-    if (back === 'error') { showSettings(); return; }
     if (monthOf(key)) {
       state.view = key;
       showApp();
-      syncAll(false);
-      return;
+      return true;
     }
-    syncDevices();
     const prev = latestMonthBefore(key);
     if (prev && !monthOf(prev).closed) showWrapUp(prev);
     else showSetup('new');
+    return false;
+  }
+
+  function start() {
+    state.today = B.ymd(new Date());
+    const back = handleReturnFromBank();
+    if (back === 'error') { showSettings(); return; }
+    if (chooseScreen()) syncAll(false);
+    else syncDevices();
   }
 
   setInterval(() => {
