@@ -353,8 +353,14 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .step-head { display: flex; justify-content: space-between; align-items: center; }
 .step-head .back { padding: 0; }
 .steps { display: flex; gap: 6px; margin-top: -12px; }
-.steps span { flex: 1; height: 4px; border-radius: 2px; background: var(--surface-2); }
-.steps span.on { background: var(--gold); }
+.steps span { flex: 1; height: 4px; border-radius: 2px; background: var(--surface-2); overflow: hidden; }
+.steps span::after {
+  content: ''; display: block; height: 100%; background: var(--gold);
+  transform-origin: left; transform: scaleX(0);
+  transition: transform 0.7s cubic-bezier(0.45, 0, 0.25, 1);
+}
+.steps span.on::after { transform: scaleX(1); }
+.steps.instant span::after { transition: none; }
 .setup-steps { display: flex; flex-direction: column; gap: 24px; }
 .step-title { font-size: 32px !important; line-height: 1.1 !important; }
 .payday-body { max-width: 560px; margin: 0 auto; width: 100%; }
@@ -500,13 +506,9 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 }
 .btn:active, .seg button:active, .choice:active, .payday-grid button:active, .day:active { scale: 0.97; }
 
-.steps span { transition: background-color 0.3s; }
-#setupSteps .steps span:last-child {
-  background: linear-gradient(var(--gold), var(--gold)) left / 100% 100% no-repeat, var(--surface-2);
-  animation: fill-in 0.5s 0.12s cubic-bezier(0.3, 0.7, 0.3, 1) both;
-}
 
 .week.opening { animation: pop 0.24s ease-out; }
+.filling .day .hbar span { transform-origin: left; animation: grow-right 0.6s cubic-bezier(0.2, 0.7, 0.3, 1) both; animation-delay: calc(var(--i, 0) * 14ms); }
 .week.opening .day .vbar span { transform-origin: bottom; animation: grow-up 0.45s 0.05s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
 .week.opening .day .amt { animation: fade 0.3s 0.08s both; }
 

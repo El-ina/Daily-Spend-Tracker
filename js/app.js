@@ -196,7 +196,18 @@
 
   /* ---------- first visit and payday ---------- */
 
+  // Step bars fill (or empty) from left to right as you move between steps.
+  function fillSteps(bar, from, to) {
+    const spans = [...bar.children];
+    bar.classList.add('instant');
+    spans.forEach((s, i) => s.classList.toggle('on', i < from));
+    void bar.offsetWidth;
+    bar.classList.remove('instant');
+    setTimeout(() => spans.forEach((s, i) => s.classList.toggle('on', i < to)), 120);
+  }
+
   function showWelcome() {
+    state.lastStep = 0;
     showScreen('welcome');
   }
   $('startFresh').addEventListener('click', () => { state.draftPayday = null; showPayday('first'); });
@@ -217,6 +228,7 @@
     $('paydayError').textContent = '';
     renderPayday();
     showScreen('payday');
+    if (mode === 'first') { fillSteps($('paydaySteps'), state.lastStep === 2 ? 2 : 0, 1); state.lastStep = 1; }
   }
 
   function nextPaydayAfter(today, rule) {
@@ -451,6 +463,7 @@
     $('setupError').textContent = '';
     showScreen('setup');
     renderPreview();
+    if (mode === 'first') { fillSteps($('setupStepBar'), 1, 2); state.lastStep = 2; }
   }
   $('setupBack').addEventListener('click', () => showPayday('first'));
 
@@ -620,6 +633,7 @@
   /* ---------- main view ---------- */
 
   function showApp() {
+    if ($('app').hidden) state.filledView = null;
     if (!state.view || !monthOf(state.view)) state.view = currentKey();
     showScreen('app');
     pickDefaultDay();
@@ -718,6 +732,11 @@
       html += '<div class="week' + (open ? ' open' : '') + (opening ? ' opening' : '') + '">' + week.map(dayCell).join('') + '</div>';
     }
     $('calendar').innerHTML = html;
+    // The day bars fill once when a period comes into view, not on every redraw.
+    const fill = state.filledView !== state.view;
+    state.filledView = state.view;
+    $('calendar').classList.toggle('filling', fill);
+    if (fill) setTimeout(() => $('calendar').classList.remove('filling'), 1200);
   }
 
   function dayCell(c) {
@@ -732,7 +751,7 @@
     const label = longDate(c.date) + (known
       ? ': limit ' + money(Math.max(c.allow, 0)) + ', spent ' + money(c.spent) + (c.over ? ', over' : '')
       : ': limit ' + money(Math.max(c.allow, 0)));
-    return '<button type="button" class="' + cls.join(' ') + '" data-date="' + c.date + '" aria-label="' + esc(label) + '"' +
+    return '<button type="button" class="' + cls.join(' ') + '" style="--i:' + (c.index || 0) + '" data-date="' + c.date + '" aria-label="' + esc(label) + '"' +
       (c.date === state.selected ? ' aria-current="date"' : '') + '>' +
       '<span class="n">' + (c.day === 1 && c.index > 1 ? '<i>' + esc(monthShort(c.date.slice(0, 7))) + '</i> ' : '') + c.day + '</span>' +
       '<span class="tag">' + esc(tag) + '</span>' +
