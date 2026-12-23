@@ -29,6 +29,8 @@
     draftPayday: null,
     carryChoice: 'yes',
     reviewChoices: {},      // group key → chosen option
+    reviewOpen: {},         // group key → its payments are listed
+    reviewApart: {},        // payment id → decided on its own, outside its group
     syncing: false,
     lastSyncTry: 0,
   };
@@ -1063,7 +1065,7 @@
     const suggestions = R.suggestAll(r.inbox, { entries: state.data.entries, rules: r.rules, money });
     const txById = {};
     for (const t of r.inbox) txById[t.id] = t;
-    return { groups: R.group(r.inbox, suggestions), txById };
+    return { groups: R.group(r.inbox, suggestions, state.reviewApart), txById };
   }
 
   function renderBanner(inbox) {
@@ -1077,7 +1079,7 @@
   function renderReview() {
     const list = $('reviewList');
     if (!rev().inbox.length || isPast()) { list.textContent = ''; return; }
-    const { groups } = reviewGroups();
+    const { groups, txById } = reviewGroups();
     list.textContent = '';
     let added = 0;
     let skipped = 0;
@@ -1095,9 +1097,8 @@
       name.textContent = g.name;
       const meta = document.createElement('div');
       meta.className = 'muted small';
-      meta.textContent = g.ids.length > 1
-        ? g.ids.length + ' payments · ' + shortDate(g.first) + ' – ' + shortDate(g.last)
-        : shortDate(g.first);
+      const when = g.first === g.last ? shortDate(g.first) : shortDate(g.first) + ' – ' + shortDate(g.last);
+      meta.textContent = g.ids.length > 1 ? g.ids.length + ' payments · ' + when : when;
       left.append(name, meta);
       const amt = document.createElement('div');
       amt.className = 'amt' + (g.dir === 'in' ? ' plus' : '');
@@ -1123,6 +1124,49 @@
         seg.appendChild(b);
       }
       item.appendChild(seg);
+
+      // A group can be opened to see each payment, and any of them taken out to decide on its own.
+      if (g.ids.length > 1) {
+        const open = !!state.reviewOpen[g.key];
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'btn link rev-toggle';
+        toggle.setAttribute('aria-expanded', String(open));
+        toggle.textContent = (open ? 'Hide ' : 'Show ') + g.ids.length + ' payments';
+        toggle.addEventListener('click', () => { state.reviewOpen[g.key] = !open; renderReview(); });
+        item.appendChild(toggle);
+        if (open) {
+          const ul = document.createElement('ul');
+          ul.className = 'rev-payments';
+          for (const id of g.ids.slice().sort((a, b) => (txById[a].date < txById[b].date ? -1 : 1))) {
+            const tx = txById[id];
+            const li = document.createElement('li');
+            const info = document.createElement('div');
+            const top = document.createElement('div');
+            top.textContent = shortDate(tx.date);
+            const desc = (tx.text || '').trim();
+            info.appendChild(top);
+            if (desc && desc.toLowerCase() !== (tx.name || '').toLowerCase()) {
+              const d = document.createElement('div');
+              d.className = 'muted small';
+              d.textContent = desc;
+              info.appendChild(d);
+            }
+            const apart = document.createElement('button');
+            apart.type = 'button';
+            apart.className = 'btn link small';
+            apart.textContent = 'Choose separately';
+            apart.addEventListener('click', () => { state.reviewApart[id] = true; renderReview(); });
+            info.appendChild(apart);
+            const a = document.createElement('div');
+            a.className = 'amt';
+            a.textContent = (tx.dir === 'in' ? '+' : '') + money(tx.amount);
+            li.append(info, a);
+            ul.appendChild(li);
+          }
+          item.appendChild(ul);
+        }
+      }
       list.appendChild(item);
     }
     $('reviewSub').textContent = groups.length < rev().inbox.length ? 'Grouped by place' : 'Choose what each one is';
@@ -1138,6 +1182,8 @@
     }
     const result = R.apply(state.data, choices, { money, newId: Store.newId });
     state.reviewChoices = {};
+    state.reviewOpen = {};
+    state.reviewApart = {};
     persist();
     closeSheet();
     render();

@@ -104,6 +104,15 @@ test('payments from the same place are grouped', () => {
   assert.equal(g[0].first, '2026-12-02');
 });
 
+test('a payment chosen separately leaves its group', () => {
+  const inbox = [tx('a', 'out', 10, 'Lidl'), tx('b', 'out', 12.5, 'Lidl'), tx('c', 'out', 4, 'Lidl')];
+  const s = R.suggestAll(inbox, { entries: [], rules: {} });
+  const g = R.group(inbox, s, { b: true });
+  assert.equal(g.length, 2);
+  assert.deepEqual(g.find((x) => x.ids.length === 2).ids, ['a', 'c']);
+  assert.deepEqual(g.find((x) => x.ids.length === 1).ids, ['b']);
+});
+
 test('loan names match whole words only', () => {
   const loans = [{ who: 'Ivan', outstanding: 10 }, { who: 'Maria Ivanova', outstanding: 5 }];
   assert.deepEqual(R.loansFor('IVAN PETROV', loans).map((l) => l.who), ['Ivan']);

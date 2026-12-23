@@ -117,12 +117,13 @@
    * Group payments from the same place with the same suggestion,
    * so a first sync of a whole month doesn't mean deciding fifty times.
    */
-  function group(inbox, suggestions) {
+  // `apart` holds ids the person chose to decide on separately.
+  function group(inbox, suggestions, apart = {}) {
     const groups = [];
     const byKey = {};
     for (const tx of inbox) {
       const s = suggestions[tx.id];
-      const single = s.pick === 'same' || s.pick === 'return' || s.matchId;
+      const single = s.pick === 'same' || s.pick === 'return' || s.matchId || apart[tx.id];
       const k = single ? 'single:' + tx.id : keyOf(tx) + '|' + s.pick;
       if (!byKey[k]) {
         byKey[k] = { key: k, name: tx.name, dir: tx.dir, ids: [], total: 0, first: tx.date, last: tx.date, options: s.options, pick: s.pick, note: s.note };

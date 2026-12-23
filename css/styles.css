@@ -333,6 +333,14 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .rev-item .amt { font-family: var(--display); font-weight: 700; font-size: 17px; white-space: nowrap; }
 .rev-item .amt.plus { color: var(--gold); }
 .rev-note { font-size: 13px; color: var(--gold); }
+.rev-toggle { align-self: flex-start; padding: 0; min-height: 32px; font-size: 14px; color: var(--muted); }
+.rev-toggle::after { content: ' ▾'; }
+.rev-toggle[aria-expanded="true"]::after { content: ' ▴'; }
+.rev-payments { list-style: none; margin: -2px 0 0; padding: 0; display: flex; flex-direction: column; animation: enter 0.25s ease-out; }
+.rev-payments li { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.rev-payments li > div:first-child { min-width: 0; overflow-wrap: anywhere; }
+.rev-payments .btn.link { padding: 0; min-height: 30px; font-size: 13px; color: var(--gold); }
+.rev-payments .amt { font-size: 15px; }
 #reviewSheet .sheet-head { flex-wrap: wrap; }
 #reviewSheet .sheet-head h2 { flex: 1 0 auto; }
 #reviewSheet #reviewSub { order: 3; flex-basis: 100%; margin-top: -10px; }
